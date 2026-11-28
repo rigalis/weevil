@@ -11,7 +11,14 @@ import time
 from pathlib import Path
 from urllib.parse import quote
 
-from .acquire import AcquisitionError, RegistryTransport, Transport, fetch_json, record_failure
+from .acquire import (
+    AcquisitionError,
+    RegistryTransport,
+    Transport,
+    fetch_json,
+    record_failure,
+    require_url,
+)
 from .models import Artifact, ArtifactKind, Ecosystem
 from .storage import BlobStore, EvidenceStore
 
@@ -47,7 +54,7 @@ def fetch_npm(
     """Pin a public npm tarball by explicit version and verified exact bytes."""
     client = transport or RegistryTransport()
     try:
-        if _NAME.fullmatch(package) is None or not version or "/" in version:
+        if _NAME.fullmatch(package) is None or version in ("", ".", "..") or "/" in version:
             raise AcquisitionError("invalid npm package name or version")
         url = f"https://registry.npmjs.org/{quote(package, safe='')}/{quote(version, safe='')}"
         metadata = fetch_json(client, url, max_bytes=_MAX_METADATA_BYTES, hosts=_HOSTS)
@@ -59,6 +66,7 @@ def fetch_npm(
         tarball = dist.get("tarball")
         if not isinstance(tarball, str):
             raise AcquisitionError("npm release has no tarball URL")
+        require_url(tarball, _HOSTS)
         data = client.get(tarball, max_bytes=max_bytes, allowed_hosts=_HOSTS)
         _integrity(dist.get("integrity"), data)
         sha256, size = blobs.import_stream(io.BytesIO(data), max_bytes=max_bytes)
@@ -66,6 +74,10 @@ def fetch_npm(
                             tarball.rsplit("/", 1)[-1], size, tarball, time.time())
         existing = store.get_artifact(sha256)
         if existing is not None:
+            if (existing.ecosystem, existing.package, existing.version) != (
+                Ecosystem.NPM, package, version
+            ):
+                raise AcquisitionError("digest already belongs to another release")
             return existing
         store.add_artifact(artifact)
         return artifact
