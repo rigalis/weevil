@@ -17,6 +17,9 @@ dev = ["pytest>=8,<10", "ruff>=0.9,<1", "mypy>=1.11,<2"]
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+weevil = ["schema.sql"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
