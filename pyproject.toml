@@ -11,6 +11,9 @@ requires-python = ">=3.12"
 authors = [{name = "rigalis"}]
 dependencies = []
 
+[project.scripts]
+weevil = "weevil.cli:main"
+
 [project.optional-dependencies]
 dev = ["pytest>=8,<10", "ruff>=0.9,<1", "mypy>=1.11,<2"]
 

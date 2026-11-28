@@ -164,6 +164,16 @@ class EvidenceStore:
                 (record.id, record.investigation_id, record.agent, record.to_json()),
             )
 
+    def total_tokens(self, investigation_id: str) -> int:
+        rows = self._connection.execute(
+            "SELECT payload FROM usage WHERE investigation_id = ?", (investigation_id,)
+        )
+        total = 0
+        for row in rows:
+            record = Usage.from_json(row[0])
+            total += record.tokens_in + record.tokens_out
+        return total
+
 
 class BlobStore:
     """Stores exact bytes under their SHA-256 digest, without interpreting them."""

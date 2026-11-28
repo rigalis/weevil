@@ -5,6 +5,19 @@ It will compare exact release artifacts, run selected behaviors in isolated work
 produce replayable investigation reports. The current repository is at the foundation
 stage; package investigation commands are not implemented yet.
 
+## Run management
+
+Create and inspect a run without downloading or executing a package:
+
+```sh
+weevil --workspace .weevil new npm example-package 1.0.0 --max-seconds 1800 --max-tokens 100000
+weevil --workspace .weevil status RUN_ID
+weevil --workspace .weevil resume RUN_ID
+```
+
+Each run has its own SQLite evidence store, immutable configuration digest, and JSONL event log.
+The budget starts when the run is created and persists across resumes.
+
 The [technical roadmap](docs/PROJECT_PLAN.md) defines the architecture, evaluation,
 and planned implementation sequence.
 
