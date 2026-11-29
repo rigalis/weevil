@@ -13,10 +13,15 @@ Create and inspect a run without downloading or executing a package:
 weevil --workspace .weevil new npm example-package 1.0.0 --max-seconds 1800 --max-tokens 100000
 weevil --workspace .weevil status RUN_ID
 weevil --workspace .weevil resume RUN_ID
+weevil --workspace .weevil acquire RUN_ID --baselines 5
 ```
 
 Each run has its own SQLite evidence store, immutable configuration digest, and JSONL event log.
 The budget starts when the run is created and persists across resumes.
+The acquire command records verified target artifacts and up to five earlier releases,
+selected by publication time, in `manifest.json`. Missing historical files are recorded
+as gaps. Use `--local-file path/to/archive.tgz` to import an offline artifact without
+contacting a registry; local imports have no historical baselines.
 
 The [technical roadmap](docs/PROJECT_PLAN.md) defines the architecture, evaluation,
 and planned implementation sequence.

@@ -6,11 +6,23 @@ import hashlib
 import os
 import sqlite3
 import tempfile
+import time
+from dataclasses import replace
 from importlib import resources
 from pathlib import Path
 from typing import BinaryIO, Self
 
-from .models import Artifact, Event, Experiment, Fact, Finding, Investigation, Post, Usage
+from .models import (
+    Artifact,
+    Event,
+    Experiment,
+    Fact,
+    Finding,
+    Investigation,
+    InvestigationState,
+    Post,
+    Usage,
+)
 
 SCHEMA_VERSION = 1
 CHUNK_SIZE = 1024 * 1024
@@ -64,6 +76,20 @@ class EvidenceStore:
             "SELECT payload FROM investigations WHERE id = ?", (investigation_id,)
         ).fetchone()
         return Investigation.from_json(row[0]) if row is not None else None
+
+    def set_investigation_state(
+        self, investigation_id: str, state: InvestigationState
+    ) -> Investigation:
+        current = self.get_investigation(investigation_id)
+        if current is None:
+            raise ValueError("investigation does not exist")
+        updated = replace(current, state=state, updated_at=time.time())
+        with self._connection:
+            self._connection.execute(
+                "UPDATE investigations SET state = ?, updated_at = ?, payload = ? WHERE id = ?",
+                (updated.state.value, updated.updated_at, updated.to_json(), investigation_id),
+            )
+        return updated
 
     def add_artifact(self, record: Artifact) -> None:
         with self._connection:

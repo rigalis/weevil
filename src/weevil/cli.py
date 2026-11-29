@@ -10,10 +10,12 @@ import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
+from .acquire import AcquisitionError
 from .budget import BudgetExceeded, RunBudget
 from .config import RunConfig
+from .manifest import acquire_local, acquire_release_set, write_manifest
 from .models import Ecosystem, Investigation, InvestigationState
-from .storage import EvidenceStore
+from .storage import BlobStore, EvidenceStore
 
 
 def _log(run_dir: Path, event: str, **fields: object) -> None:
@@ -70,6 +72,35 @@ def _resume(args: argparse.Namespace) -> int:
     return 0
 
 
+def _acquire(args: argparse.Namespace) -> int:
+    run_dir, config, record = _load(args)
+    manifest_path = run_dir / "manifest.json"
+    if manifest_path.exists():
+        raise ValueError("run already has an acquisition manifest")
+    with EvidenceStore(run_dir / "evidence.sqlite3") as store:
+        budget = RunBudget(config, record.created_at, store.total_tokens(record.id))
+        budget.check()
+        blobs = BlobStore(run_dir / "blobs")
+        if args.local_file is not None:
+            manifest = acquire_local(record.ecosystem, record.package, record.version,
+                                     args.local_file, blobs, store,
+                                     max_bytes=config.max_artifact_bytes)
+        else:
+            manifest = acquire_release_set(
+                record.ecosystem, record.package, record.version, blobs, store,
+                max_bytes=config.max_artifact_bytes, baseline_count=args.baselines,
+                error_log=run_dir / "events.jsonl",
+            )
+        budget.check()
+        manifest["config_sha256"] = config.sha256
+        write_manifest(manifest_path, manifest)
+        store.set_investigation_state(record.id, InvestigationState.ACQUIRED)
+    _log(run_dir, "run_acquired", run_id=record.id,
+         artifacts=len(manifest["target_artifacts"]), baselines=len(manifest["baselines"]))
+    print(manifest_path)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="weevil")
     parser.add_argument("--workspace", type=Path, default=Path(".weevil"))
@@ -85,13 +116,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     status.add_argument("run_id")
     resume = commands.add_parser("resume", help="verify a run can continue")
     resume.add_argument("run_id")
+    acquire = commands.add_parser("acquire", help="pin release artifacts and baselines")
+    acquire.add_argument("run_id")
+    acquire.add_argument("--baselines", type=int, default=5)
+    acquire.add_argument("--local-file", type=Path)
     args = parser.parse_args(argv)
     try:
         if args.command == "new":
             return _new(args)
         if args.command == "status":
             return _status(args)
+        if args.command == "acquire":
+            return _acquire(args)
         return _resume(args)
-    except (ValueError, OSError, BudgetExceeded) as exc:
+    except (ValueError, OSError, BudgetExceeded, AcquisitionError) as exc:
         print(f"weevil: {exc}", file=sys.stderr)
         return 2

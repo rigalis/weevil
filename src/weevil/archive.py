@@ -115,7 +115,9 @@ def extract_archive(
     destination.parent.mkdir(parents=True, exist_ok=True)
     temp = Path(tempfile.mkdtemp(prefix=".extract-", dir=destination.parent))
     try:
-        if kind == ArtifactKind.PYPI_WHEEL:
+        if kind == ArtifactKind.PYPI_WHEEL or (
+            kind == ArtifactKind.PYPI_SDIST and zipfile.is_zipfile(archive)
+        ):
             result = _extract_zip(archive, temp, policy)
         elif kind in (ArtifactKind.NPM_TARBALL, ArtifactKind.PYPI_SDIST):
             result = _extract_tar(archive, temp, policy)
