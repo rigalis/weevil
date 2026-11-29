@@ -38,5 +38,5 @@ python3.12 -m venv .venv
 .venv/bin/python -m mypy
 ```
 
-The package has no runtime dependencies at this stage. None of these commands
-download or execute an investigated package.
+JavaScript source tracing uses Tree-sitter. Development checks do not download or
+execute an investigated package.
