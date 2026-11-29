@@ -2,8 +2,9 @@
 
 Weevil is an evidence-backed, multi-agent forensics harness for npm and PyPI releases.
 It will compare exact release artifacts, run selected behaviors in isolated workers, and
-produce replayable investigation reports. The current repository is at the foundation
-stage; package investigation commands are not implemented yet.
+produce replayable investigation reports. The repository currently has acquisition,
+archive extraction, release comparison, and source tracing primitives; a complete
+investigation command and verdict report are not implemented yet.
 
 ## Run management
 
@@ -38,5 +39,5 @@ python3.12 -m venv .venv
 .venv/bin/python -m mypy
 ```
 
-JavaScript source tracing uses Tree-sitter. Development checks do not download or
-execute an investigated package.
+JavaScript source tracing uses Tree-sitter; Python source tracing uses the standard
+library AST. Development checks do not download or execute an investigated package.
