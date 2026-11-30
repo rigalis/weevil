@@ -27,6 +27,7 @@ from weevil.models import (
     Investigation,
     InvestigationState,
 )
+from weevil.orchestrator import run_harness
 from weevil.storage import EvidenceStore
 
 
@@ -112,5 +113,58 @@ def test_experiment_agent_deduplicates_and_feeds_back_observations(tmp_path: Pat
         assert posts[0].evidence_ids == ("event-1",)
         assert asyncio.run(run_experiment_agent(runtime, dispatcher)) == ()
         assert dispatcher.calls == 1
+    finally:
+        store.close()
+
+
+def test_scripted_harness_challenges_and_checks_all_citations(tmp_path: Path) -> None:
+    class ScriptedModel:
+        async def respond(self, role: str, messages: object, schemas: object) -> ModelReply:
+            if role in ("diff", "provenance"):
+                return ModelReply((AgentClaim(role + " lead", ("fact-1",)),))
+            if role == "experiment_plan":
+                return ModelReply(experiments=(ExperimentProposal("pypi_import", "pkg"),))
+            if role == "experiment":
+                assert "event-1" in str(messages)
+                return ModelReply((AgentClaim("import observed", ("event-1",)),))
+            if role == "skeptic":
+                assert "diff lead" in str(messages)
+                post_id = next(item["id"] for item in messages[1]["items"]
+                               if item["agent"] == "diff")  # type: ignore[index]
+                return ModelReply(
+                    (AgentClaim("could be expected", ("fact-1",), post_id),),
+                    experiments=(ExperimentProposal("pypi_cli", "pkg", "pkg-cli"),),
+                )
+            assert role == "skeptic_followup"
+            assert "event-2" in str(messages)
+            return ModelReply((AgentClaim("follow-up observed", ("event-2",)),))
+
+    runtime, store = _runtime(tmp_path, ScriptedModel())
+
+    class FakeDispatcher:
+        count = 0
+
+        def dispatch(self, proposal: ExperimentProposal) -> tuple[str, ...]:
+            self.count += 1
+            number = self.count
+            now = time.time()
+            store.add_experiment(Experiment(f"experiment-{number}", "run",
+                                            proposal.scenario, "image", "b" * 64,
+                                            ExperimentStatus.COMPLETED, now))
+            store.add_event(Event(f"event-{number}", f"experiment-{number}",
+                                  now, 1, "import", "pkg"))
+            return (f"experiment-{number}",)
+
+    dispatcher = FakeDispatcher()
+    try:
+        outcome = asyncio.run(run_harness(runtime, dispatcher))
+        assert outcome.state == InvestigationState.CHALLENGED
+        assert len(outcome.experiment_ids) == 2
+        assert dispatcher.count == 2
+        posts = store.list_posts("run")
+        assert len(posts) == 5
+        known = runtime.evidence_ids()
+        assert all(post.evidence_ids and set(post.evidence_ids) <= known for post in posts)
+        assert sum(post.agent == "skeptic" for post in posts) == 1
     finally:
         store.close()
