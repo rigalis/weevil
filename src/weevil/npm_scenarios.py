@@ -116,8 +116,11 @@ def run_npm_scenarios(
     run_dir: Path, investigation_id: str, target: Artifact,
     dependencies: tuple[Artifact, ...], blobs: BlobStore, store: EvidenceStore,
     worker: DockerWorker, *, budget: RunBudget | None = None,
+    modes: tuple[str, ...] = ("install", "import"),
 ) -> tuple[NpmScenarioResult, ...]:
     """Run each scenario in a fresh worker; never fetch dependencies inside it."""
+    if not modes or len(set(modes)) != len(modes) or set(modes) - {"install", "import"}:
+        raise ValueError("invalid npm scenario selection")
     run_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="npm-input-", dir=run_dir) as temporary:
         scratch = Path(temporary)
@@ -125,7 +128,7 @@ def run_npm_scenarios(
         input_dir.mkdir(mode=0o755)
         mappings = _bundle(input_dir, scratch, target, dependencies, blobs)
         results: list[NpmScenarioResult] = []
-        for mode in ("install", "import"):
+        for mode in modes:
             active_worker = worker
             if budget is not None:
                 try:

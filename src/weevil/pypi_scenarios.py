@@ -72,6 +72,7 @@ def run_pypi_scenarios(
     run_dir: Path, investigation_id: str, artifacts: tuple[Artifact, ...],
     blobs: BlobStore, store: EvidenceStore, worker: DockerWorker,
     *, module: str, console: str | None = None, budget: RunBudget | None = None,
+    modes: tuple[str, ...] | None = None,
 ) -> tuple[PypiScenarioResult, ...]:
     """Run selected distribution paths; missing paths remain absent, never benign."""
     if _MODULE.fullmatch(module) is None:
@@ -102,6 +103,15 @@ def run_pypi_scenarios(
             planned.append(("import", wheel, ""))
             if chosen_console is not None:
                 planned.append(("cli", wheel, chosen_console))
+        if modes is not None:
+            if not modes or len(set(modes)) != len(modes) or set(modes) - {
+                "build", "build_import", "import", "cli",
+            }:
+                raise ValueError("invalid PyPI scenario selection")
+            available = {mode for mode, _, _ in planned}
+            if set(modes) - available:
+                raise ValueError("requested PyPI scenario is unavailable")
+            planned = [item for item in planned if item[0] in modes]
         results: list[PypiScenarioResult] = []
         for mode, artifact, entry in planned:
             active_worker = worker

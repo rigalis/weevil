@@ -5,14 +5,24 @@ from pathlib import Path
 
 import pytest
 
-from weevil.agent_runtime import AgentClaim, AgentRuntime, ModelReply, run_specialists
+from weevil.agent_runtime import (
+    AgentClaim,
+    AgentRuntime,
+    ExperimentProposal,
+    ModelReply,
+    run_specialists,
+)
 from weevil.agent_tools import EvidenceTools
 from weevil.budget import RunBudget
 from weevil.config import RunConfig
+from weevil.experiment_agent import run_experiment_agent
 from weevil.models import (
     Artifact,
     ArtifactKind,
     Ecosystem,
+    Event,
+    Experiment,
+    ExperimentStatus,
     Fact,
     Investigation,
     InvestigationState,
@@ -62,5 +72,45 @@ def test_specialists_run_concurrently_and_cite_evidence(tmp_path: Path) -> None:
         assert store.total_tokens("run") == 24
         with pytest.raises(ValueError, match="missing or foreign"):
             runtime.post("diff", AgentClaim("unsupported", ("missing",)))
+    finally:
+        store.close()
+
+
+def test_experiment_agent_deduplicates_and_feeds_back_observations(tmp_path: Path) -> None:
+    class FakeModel:
+        async def respond(self, role: str, messages: object, schemas: object) -> ModelReply:
+            if role == "experiment_plan":
+                return ModelReply(experiments=(
+                    ExperimentProposal("pypi_import", "pkg"),
+                    ExperimentProposal("pypi_import", "pkg"),
+                    ExperimentProposal("shell", "pkg"),
+                ))
+            assert role == "experiment"
+            assert "event-1" in str(messages)
+            return ModelReply((AgentClaim("observed import", ("event-1",)),))
+
+    runtime, store = _runtime(tmp_path, FakeModel())
+
+    class FakeDispatcher:
+        calls = 0
+
+        def dispatch(self, proposal: ExperimentProposal) -> tuple[str, ...]:
+            self.calls += 1
+            now = time.time()
+            store.add_experiment(Experiment("experiment-1", "run", proposal.scenario,
+                                            "image", "b" * 64,
+                                            ExperimentStatus.COMPLETED, now))
+            store.add_event(Event("event-1", "experiment-1", now, 1,
+                                  "import", "pkg"))
+            return ("experiment-1",)
+
+    dispatcher = FakeDispatcher()
+    try:
+        posts = asyncio.run(run_experiment_agent(runtime, dispatcher))
+        assert dispatcher.calls == 1
+        assert len(posts) == 1
+        assert posts[0].evidence_ids == ("event-1",)
+        assert asyncio.run(run_experiment_agent(runtime, dispatcher)) == ()
+        assert dispatcher.calls == 1
     finally:
         store.close()

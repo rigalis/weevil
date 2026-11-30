@@ -28,9 +28,17 @@ class ToolRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class ExperimentProposal:
+    scenario: str
+    module: str | None = None
+    console: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ModelReply:
     claims: tuple[AgentClaim, ...] = ()
     tool_calls: tuple[ToolRequest, ...] = ()
+    experiments: tuple[ExperimentProposal, ...] = ()
     model: str = "scripted"
     tokens_in: int = 0
     tokens_out: int = 0
@@ -77,9 +85,19 @@ class AgentRuntime:
         self.store.add_post(post)
         return post
 
+    def record_usage(self, role: str, reply: ModelReply) -> None:
+        self.budget.consume_tokens(reply.tokens_in + reply.tokens_out)
+        self.store.add_usage(Usage(
+            "usage-" + uuid.uuid4().hex, self.investigation_id, role,
+            reply.model, reply.tokens_in, reply.tokens_out,
+            reply.latency_ms, reply.cost_microusd,
+        ))
+
     async def run_role(self, role: str, *, brief: str,
-                       seed_tools: tuple[str, ...] = ()) -> tuple[Post, ...]:
+                       seed_tools: tuple[str, ...] = (),
+                       context: tuple[dict[str, object], ...] = ()) -> tuple[Post, ...]:
         messages: list[dict[str, object]] = [{"kind": "instruction", "text": brief}]
+        messages.extend(context)
         for name in seed_tools:
             messages.append({"kind": "tool_result", "name": name,
                              "result": self.tools.call(name, {})})
@@ -87,12 +105,7 @@ class AgentRuntime:
         for _ in range(3):
             self.budget.check()
             reply = await self.model.respond(role, tuple(messages), TOOL_SCHEMAS)
-            self.budget.consume_tokens(reply.tokens_in + reply.tokens_out)
-            self.store.add_usage(Usage(
-                "usage-" + uuid.uuid4().hex, self.investigation_id, role,
-                reply.model, reply.tokens_in, reply.tokens_out,
-                reply.latency_ms, reply.cost_microusd,
-            ))
+            self.record_usage(role, reply)
             for claim in reply.claims[:5]:
                 posts.append(self.post(role, claim))
             if not reply.tool_calls:
