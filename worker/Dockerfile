@@ -5,5 +5,8 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends strace \
     && rm -rf /var/lib/apt/lists/*
 
+COPY --chmod=755 trace-entry.sh /usr/local/bin/weevil-trace-entry
+COPY sink.js /usr/local/lib/weevil-sink.js
+
 WORKDIR /work
 USER 65534:65534
