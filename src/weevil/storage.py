@@ -143,6 +143,19 @@ class EvidenceStore:
                 ),
             )
 
+    def get_experiment(self, experiment_id: str) -> Experiment | None:
+        row = self._connection.execute(
+            "SELECT payload FROM experiments WHERE id = ?", (experiment_id,)
+        ).fetchone()
+        return Experiment.from_json(row[0]) if row is not None else None
+
+    def list_experiments(self, investigation_id: str) -> list[Experiment]:
+        rows = self._connection.execute(
+            "SELECT payload FROM experiments WHERE investigation_id = ? ORDER BY id",
+            (investigation_id,),
+        )
+        return [Experiment.from_json(row[0]) for row in rows]
+
     def add_event(self, record: Event) -> None:
         with self._connection:
             self._connection.execute(
