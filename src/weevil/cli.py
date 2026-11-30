@@ -18,10 +18,13 @@ from .config import RunConfig
 from .diff import compare_trees
 from .manifest import acquire_local, acquire_release_set, write_manifest
 from .models import Artifact, Ecosystem, Investigation, InvestigationState
+from .npm import fetch_npm
+from .npm_scenarios import run_npm_scenarios
 from .npm_trace import trace_npm_lifecycle
 from .python_trace import trace_python_distribution
 from .signals import record_static_signals, scan_static_signals
 from .storage import BlobStore, EvidenceStore
+from .worker import DockerWorker, WorkerLimits, WorkerUnavailable, resolve_image_id
 
 
 def _log(run_dir: Path, event: str, **fields: object) -> None:
@@ -162,6 +165,43 @@ def _analyze(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_npm(args: argparse.Namespace) -> int:
+    run_dir, config, record = _load(args)
+    if record.ecosystem != Ecosystem.NPM:
+        raise ValueError("npm scenarios require an npm investigation")
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    target = Artifact.from_json(json.dumps(manifest["target_artifacts"][0]))
+    image_id = resolve_image_id(args.image)
+    worker = DockerWorker(image_id, WorkerLimits(timeout_seconds=args.timeout))
+    with EvidenceStore(run_dir / "evidence.sqlite3") as store:
+        budget = RunBudget(config, record.created_at, store.total_tokens(record.id))
+        budget.check()
+        blobs = BlobStore(run_dir / "blobs")
+        dependencies = []
+        for specifier in args.dependency:
+            name, separator, version = specifier.rpartition("@")
+            if not separator or not name or not version:
+                raise ValueError("dependency must be name@exact-version")
+            dependencies.append(fetch_npm(
+                name, version, blobs, store, max_bytes=config.max_artifact_bytes,
+                error_log=run_dir / "events.jsonl",
+            ))
+        results = run_npm_scenarios(
+            run_dir, record.id, target, tuple(dependencies), blobs, store, worker,
+            budget=budget,
+        )
+        state = (InvestigationState.EXPERIMENTS_RUN
+                 if len(results) == 2 and all(item.status.value == "completed" for item in results)
+                 else InvestigationState.PARTIAL)
+        store.set_investigation_state(record.id, state)
+    summary = [{"experiment_id": item.experiment_id, "scenario": item.scenario,
+                "status": item.status.value, "event_count": item.event_count,
+                "replay": str(item.replay_path)} for item in results]
+    _log(run_dir, "npm_scenarios_completed", run_id=record.id, scenarios=summary)
+    print(json.dumps(summary, sort_keys=True))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="weevil")
     parser.add_argument("--workspace", type=Path, default=Path(".weevil"))
@@ -183,6 +223,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     acquire.add_argument("--local-file", type=Path)
     analyze = commands.add_parser("analyze", help="extract and inspect acquired source")
     analyze.add_argument("run_id")
+    npm_run = commands.add_parser("run-npm", help="run offline npm scenarios in Docker")
+    npm_run.add_argument("run_id")
+    npm_run.add_argument("--image", default="weevil-worker:local")
+    npm_run.add_argument("--timeout", type=int, default=90)
+    npm_run.add_argument("--dependency", action="append", default=[])
     args = parser.parse_args(argv)
     try:
         if args.command == "new":
@@ -193,7 +238,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _acquire(args)
         if args.command == "analyze":
             return _analyze(args)
+        if args.command == "run-npm":
+            return _run_npm(args)
         return _resume(args)
-    except (ValueError, OSError, BudgetExceeded, AcquisitionError, ArchiveError) as exc:
+    except (ValueError, OSError, BudgetExceeded, AcquisitionError, ArchiveError,
+            WorkerUnavailable) as exc:
         print(f"weevil: {exc}", file=sys.stderr)
         return 2

@@ -6,6 +6,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --chmod=755 trace-entry.sh /usr/local/bin/weevil-trace-entry
+COPY --chmod=755 npm-scenario.sh /usr/local/bin/weevil-npm-scenario
 COPY sink.js /usr/local/lib/weevil-sink.js
 
 WORKDIR /work

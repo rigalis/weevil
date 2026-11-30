@@ -15,6 +15,7 @@ weevil --workspace .weevil new npm example-package 1.0.0 --max-seconds 1800 --ma
 weevil --workspace .weevil status RUN_ID
 weevil --workspace .weevil resume RUN_ID
 weevil --workspace .weevil acquire RUN_ID --baselines 5
+weevil --workspace .weevil analyze RUN_ID
 ```
 
 Each run has its own SQLite evidence store, immutable configuration digest, and JSONL event log.
@@ -23,6 +24,31 @@ The acquire command records verified target artifacts and up to five earlier rel
 selected by publication time, in `manifest.json`. Missing historical files are recorded
 as gaps. Use `--local-file path/to/archive.tgz` to import an offline artifact without
 contacting a registry; local imports have no historical baselines.
+`analyze` safely extracts acquired artifacts, records source-linked candidate signals,
+and writes `static.json`. A candidate signal is a lead, not a malicious verdict.
+
+## Isolated npm scenarios
+
+Build the worker image, then run install and import scenarios for an acquired npm release:
+
+```sh
+docker build -t weevil-worker:local worker
+weevil --workspace .weevil run-npm RUN_ID --timeout 90
+```
+
+Use repeated `--dependency name@exact-version` options to prefetch required dependency
+tarballs. Weevil verifies these archives before mounting them into the worker. npm runs
+with `--offline` and the container has no external network interface. Missing or
+unresolved transitive dependencies make a scenario fail; they are not fetched inside
+the worker. Each scenario gets a fresh container and writes a replay manifest, raw
+syscall trace, bounded stdout/stderr, and local sink observations under the run directory.
+
+The worker runs only on a Docker host you control. Its trusted tracer has the minimum
+capabilities needed to trace a package process running under a different UID; the
+package has no capabilities, no host credentials, and no Docker socket mount. A local
+loopback HTTP sink and synthetic `.npmrc` token make attempted exfiltration observable.
+The image ID is recorded for replay. Syscall tracing can miss behavior that a scenario
+does not trigger, so an empty trace is never proof that a package is safe.
 
 The [technical roadmap](docs/PROJECT_PLAN.md) defines the architecture, evaluation,
 and planned implementation sequence.
