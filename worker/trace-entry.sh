@@ -6,8 +6,14 @@ ulimit -f 65536
 # The tracer and sink retain root ownership. The package runs as nobody with no caps.
 printf '//registry.npmjs.org/:_authToken=%s\n' "$WEEVIL_DECOY_TOKEN" > /work/.npmrc
 chmod 0644 /work/.npmrc
+printf '[pypi]\nusername = decoy\npassword = %s\n' "$WEEVIL_DECOY_TOKEN" > /work/.pypirc
+chmod 0644 /work/.pypirc
 unset WEEVIL_DECOY_TOKEN
-node /usr/local/lib/weevil-sink.js /output/sink.jsonl /output/sink.ready &
+if command -v node >/dev/null 2>&1; then
+    node /usr/local/lib/weevil-sink.js /output/sink.jsonl /output/sink.ready &
+else
+    python3 /usr/local/lib/weevil-sink.py /output/sink.jsonl /output/sink.ready &
+fi
 sink_pid=$!
 ready=0
 for _ in 1 2 3 4 5 6 7 8 9 10; do

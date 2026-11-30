@@ -50,6 +50,22 @@ loopback HTTP sink and synthetic `.npmrc` token make attempted exfiltration obse
 The image ID is recorded for replay. Syscall tracing can miss behavior that a scenario
 does not trigger, so an empty trace is never proof that a package is safe.
 
+## Isolated PyPI scenarios
+
+Build the Python worker and run the available source build, wheel import, and
+console entry point paths for an acquired release:
+
+```sh
+docker build -f worker/Dockerfile.python -t weevil-python-worker:local worker
+weevil --workspace .weevil run-pypi RUN_ID --module package_module --timeout 90
+```
+
+Pass `--console ENTRY` to select a declared wheel console script. The worker has
+no network, installs no dependencies, and uses a fresh container for each path.
+Missing dependencies or a failed build are recorded as failures; they do not
+imply that the package is safe. Replay manifests and bounded traces are stored
+under the run's `experiments/` directory.
+
 The [technical roadmap](docs/PROJECT_PLAN.md) defines the architecture, evaluation,
 and planned implementation sequence.
 

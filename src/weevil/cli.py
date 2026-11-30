@@ -21,6 +21,7 @@ from .models import Artifact, Ecosystem, Investigation, InvestigationState
 from .npm import fetch_npm
 from .npm_scenarios import run_npm_scenarios
 from .npm_trace import trace_npm_lifecycle
+from .pypi_scenarios import run_pypi_scenarios
 from .python_trace import trace_python_distribution
 from .signals import record_static_signals, scan_static_signals
 from .storage import BlobStore, EvidenceStore
@@ -202,6 +203,41 @@ def _run_npm(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_pypi(args: argparse.Namespace) -> int:
+    run_dir, config, record = _load(args)
+    if record.ecosystem != Ecosystem.PYPI:
+        raise ValueError("PyPI scenarios require a PyPI investigation")
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    artifacts = tuple(Artifact.from_json(json.dumps(raw))
+                      for raw in manifest["target_artifacts"])
+    worker = DockerWorker(resolve_image_id(args.image),
+                          WorkerLimits(timeout_seconds=args.timeout))
+    with EvidenceStore(run_dir / "evidence.sqlite3") as store:
+        budget = RunBudget(config, record.created_at, store.total_tokens(record.id))
+        budget.check()
+        results = run_pypi_scenarios(
+            run_dir, record.id, artifacts, BlobStore(run_dir / "blobs"), store,
+            worker, module=args.module, console=args.console, budget=budget,
+        )
+        expected = sum(item.kind.value == "pypi_sdist" for item in artifacts)
+        expected += sum(item.kind.value == "pypi_wheel" for item in artifacts)
+        expected += int(any(item.kind.value == "pypi_wheel" for item in artifacts)
+                        and args.console is not None)
+        if not any(item.kind.value == "pypi_wheel" for item in artifacts):
+            expected += 1
+        state = (InvestigationState.EXPERIMENTS_RUN
+                 if len(results) >= expected and all(item.status.value == "completed"
+                                                     for item in results)
+                 else InvestigationState.PARTIAL)
+        store.set_investigation_state(record.id, state)
+    summary = [{"experiment_id": item.experiment_id, "scenario": item.scenario,
+                "status": item.status.value, "event_count": item.event_count,
+                "replay": str(item.replay_path)} for item in results]
+    _log(run_dir, "pypi_scenarios_completed", run_id=record.id, scenarios=summary)
+    print(json.dumps(summary, sort_keys=True))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="weevil")
     parser.add_argument("--workspace", type=Path, default=Path(".weevil"))
@@ -228,6 +264,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     npm_run.add_argument("--image", default="weevil-worker:local")
     npm_run.add_argument("--timeout", type=int, default=90)
     npm_run.add_argument("--dependency", action="append", default=[])
+    pypi_run = commands.add_parser("run-pypi", help="run offline PyPI scenarios in Docker")
+    pypi_run.add_argument("run_id")
+    pypi_run.add_argument("--module", required=True)
+    pypi_run.add_argument("--console")
+    pypi_run.add_argument("--image", default="weevil-python-worker:local")
+    pypi_run.add_argument("--timeout", type=int, default=90)
     args = parser.parse_args(argv)
     try:
         if args.command == "new":
@@ -240,6 +282,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _analyze(args)
         if args.command == "run-npm":
             return _run_npm(args)
+        if args.command == "run-pypi":
+            return _run_pypi(args)
         return _resume(args)
     except (ValueError, OSError, BudgetExceeded, AcquisitionError, ArchiveError,
             WorkerUnavailable) as exc:
