@@ -5,16 +5,22 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 import time
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
 from .acquire import AcquisitionError
+from .archive import ArchiveError, extract_archive
 from .budget import BudgetExceeded, RunBudget
 from .config import RunConfig
+from .diff import compare_trees
 from .manifest import acquire_local, acquire_release_set, write_manifest
-from .models import Ecosystem, Investigation, InvestigationState
+from .models import Artifact, Ecosystem, Investigation, InvestigationState
+from .npm_trace import trace_npm_lifecycle
+from .python_trace import trace_python_distribution
+from .signals import record_static_signals, scan_static_signals
 from .storage import BlobStore, EvidenceStore
 
 
@@ -101,6 +107,61 @@ def _acquire(args: argparse.Namespace) -> int:
     return 0
 
 
+def _analyze(args: argparse.Namespace) -> int:
+    run_dir, config, record = _load(args)
+    report_path = run_dir / "static.json"
+    if report_path.exists():
+        raise ValueError("run already has a static report")
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    blobs = BlobStore(run_dir / "blobs")
+    with EvidenceStore(run_dir / "evidence.sqlite3") as store:
+        budget = RunBudget(config, record.created_at, store.total_tokens(record.id))
+        budget.check()
+        results: list[dict[str, object]] = []
+        with tempfile.TemporaryDirectory(prefix="static-", dir=run_dir) as temporary:
+            scratch = Path(temporary)
+            for index, raw in enumerate(manifest["target_artifacts"]):
+                artifact = Artifact.from_json(json.dumps(raw))
+                if not blobs.verify(artifact.sha256):
+                    raise ValueError(f"target blob failed verification: {artifact.sha256}")
+                target_dir = scratch / f"target-{index}"
+                extract_archive(blobs.path_for(artifact.sha256), target_dir, artifact.kind)
+                if artifact.ecosystem == Ecosystem.NPM:
+                    trace = trace_npm_lifecycle(target_dir).to_dict()
+                else:
+                    trace = trace_python_distribution(target_dir, artifact.kind).to_dict()
+                facts = scan_static_signals(target_dir, artifact.ecosystem,
+                                            record.id, artifact.sha256)
+                record_static_signals(store, facts)
+                comparisons: list[dict[str, object]] = []
+                for baseline in manifest["baselines"]:
+                    for baseline_raw in baseline["artifacts"]:
+                        older = Artifact.from_json(json.dumps(baseline_raw))
+                        if older.kind != artifact.kind:
+                            continue
+                        if not blobs.verify(older.sha256):
+                            raise ValueError(f"baseline blob failed verification: {older.sha256}")
+                        baseline_dir = scratch / f"baseline-{index}-{len(comparisons)}"
+                        extract_archive(blobs.path_for(older.sha256), baseline_dir, older.kind)
+                        comparisons.append({
+                            "version": baseline["version"], "sha256": older.sha256,
+                            "diff": compare_trees(baseline_dir, target_dir).to_dict(),
+                        })
+                results.append({"artifact_sha256": artifact.sha256, "trace": trace,
+                                "fact_ids": [fact.id for fact in facts],
+                                "comparisons": comparisons})
+        budget.check()
+        all_facts = store.list_facts(record.id)
+        report = {"schema_version": 1, "investigation_id": record.id,
+                  "config_sha256": config.sha256, "artifacts": results,
+                  "facts": [fact.to_dict() for fact in all_facts]}
+        write_manifest(report_path, report)
+        store.set_investigation_state(record.id, InvestigationState.STATICALLY_ANALYZED)
+    _log(run_dir, "run_statically_analyzed", run_id=record.id, facts=len(all_facts))
+    print(report_path)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="weevil")
     parser.add_argument("--workspace", type=Path, default=Path(".weevil"))
@@ -120,6 +181,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     acquire.add_argument("run_id")
     acquire.add_argument("--baselines", type=int, default=5)
     acquire.add_argument("--local-file", type=Path)
+    analyze = commands.add_parser("analyze", help="extract and inspect acquired source")
+    analyze.add_argument("run_id")
     args = parser.parse_args(argv)
     try:
         if args.command == "new":
@@ -128,7 +191,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _status(args)
         if args.command == "acquire":
             return _acquire(args)
+        if args.command == "analyze":
+            return _analyze(args)
         return _resume(args)
-    except (ValueError, OSError, BudgetExceeded, AcquisitionError) as exc:
+    except (ValueError, OSError, BudgetExceeded, AcquisitionError, ArchiveError) as exc:
         print(f"weevil: {exc}", file=sys.stderr)
         return 2

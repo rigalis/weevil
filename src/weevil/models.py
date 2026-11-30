@@ -145,6 +145,9 @@ class Fact(JsonRecord):
     value: str
     path: str | None = None
     line: int | None = None
+    column: int | None = None
+    end_line: int | None = None
+    end_column: int | None = None
 
     def __post_init__(self) -> None:
         for field in ("id", "investigation_id", "kind", "value"):
@@ -152,6 +155,14 @@ class Fact(JsonRecord):
         _require_sha256(self.artifact_sha256, "artifact_sha256")
         if self.line is not None and (isinstance(self.line, bool) or self.line < 1):
             raise ValueError("line must be positive")
+        for field in ("column", "end_column"):
+            value = getattr(self, field)
+            if value is not None and (isinstance(value, bool) or value < 1):
+                raise ValueError(f"{field} must be positive")
+        if self.end_line is not None and (
+            isinstance(self.end_line, bool) or self.end_line < (self.line or 1)
+        ):
+            raise ValueError("end_line must follow line")
 
 
 @dataclass(frozen=True, slots=True)
