@@ -355,10 +355,10 @@ def _run_agents(args: argparse.Namespace) -> int:
 
 def _benchmark(args: argparse.Namespace) -> int:
     result = run_benchmark(args.output_dir, npm_image=args.npm_image,
-                           pypi_image=args.pypi_image)
+                           pypi_image=args.pypi_image, resume=args.resume)
     print(json.dumps({"output": str(args.output_dir / "results.json"),
                       "metrics": result["metrics"]}, sort_keys=True))
-    return 0
+    return 0 if result["complete"] else 3
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -420,6 +420,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                            default=Path(".weevil") / "benchmark")
     benchmark.add_argument("--npm-image", default="weevil-worker:local")
     benchmark.add_argument("--pypi-image", default="weevil-python-worker:local")
+    benchmark.add_argument("--resume", action="store_true")
     args = parser.parse_args(argv)
     try:
         if args.command == "new":

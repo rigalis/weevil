@@ -23,6 +23,26 @@ def test_scorer_counts_abstentions_and_rejects_duplicates() -> None:
         score_predictions(rows + [rows[0]])
 
 
+def test_failed_cases_are_abstentions_and_can_resume(tmp_path: Path,
+                                                       monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = 0
+
+    def fail_case(*args: object) -> None:
+        nonlocal calls
+        calls += 1
+        raise RuntimeError("temporary worker failure")
+
+    monkeypatch.setattr("weevil.benchmark.resolve_image_id", lambda name: "sha256:" + "a" * 64)
+    monkeypatch.setattr("weevil.benchmark._prepare_case", fail_case)
+    first = run_benchmark(tmp_path / "partial")
+    assert first["complete"] is False
+    assert first["metrics"]["multi"]["abstain"] == 4
+    assert calls == 4
+    second = run_benchmark(tmp_path / "partial", resume=True)
+    assert second["complete"] is False
+    assert calls == 8
+
+
 @pytest.mark.skipif(os.environ.get("WEEVIL_DOCKER_TEST") != "1",
                     reason="requires npm and Python worker images")
 def test_locked_synthetic_benchmark_runs_end_to_end(tmp_path: Path) -> None:

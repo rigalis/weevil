@@ -82,3 +82,20 @@ def test_unknown_selection_fails_before_download(tmp_path: Path) -> None:
             fetch_pypi("sample", "1.0", BlobStore(tmp_path / "blobs"), store,
                        max_bytes=100, filenames={"missing.whl"}, transport=client)
     assert client.calls == ["https://pypi.org/pypi/sample/1.0/json"]
+
+
+def test_verified_pypi_cache_skips_files_and_repairs_corruption(tmp_path: Path) -> None:
+    client = _fixture()
+    blobs = BlobStore(tmp_path / "blobs")
+    with EvidenceStore(tmp_path / "evidence.db") as store:
+        first = fetch_pypi("sample", "1.0", blobs, store,
+                           max_bytes=100, transport=client)
+        assert fetch_pypi("sample", "1.0", blobs, store,
+                          max_bytes=100, transport=client) == first
+        assert len(client.calls) == 4
+        wheel = next(item for item in first if item.kind == ArtifactKind.PYPI_WHEEL)
+        blobs.path_for(wheel.sha256).write_bytes(b"corrupt")
+        assert fetch_pypi("sample", "1.0", blobs, store,
+                          max_bytes=100, transport=client) == first
+        assert blobs.verify(wheel.sha256)
+        assert len(client.calls) == 6

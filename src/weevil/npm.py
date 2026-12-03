@@ -67,6 +67,15 @@ def fetch_npm(
         if not isinstance(tarball, str):
             raise AcquisitionError("npm release has no tarball URL")
         require_url(tarball, _HOSTS)
+        for cached in store.list_artifacts(Ecosystem.NPM.value, package, version):
+            if (cached.source_url == tarball and cached.size <= max_bytes
+                    and blobs.verify(cached.sha256)):
+                cached_data = blobs.path_for(cached.sha256).read_bytes()
+                try:
+                    _integrity(dist.get("integrity"), cached_data)
+                except AcquisitionError:
+                    break
+                return cached
         data = client.get(tarball, max_bytes=max_bytes, allowed_hosts=_HOSTS)
         _integrity(dist.get("integrity"), data)
         sha256, size = blobs.import_stream(io.BytesIO(data), max_bytes=max_bytes)

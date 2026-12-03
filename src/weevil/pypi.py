@@ -87,6 +87,14 @@ def fetch_pypi(
                 raise AcquisitionError(f"invalid PyPI SHA-256: {filename}")
             if isinstance(size, bool) or not isinstance(size, int) or size < 0:
                 raise AcquisitionError(f"invalid PyPI file size: {filename}")
+            cached = store.get_artifact(expected)
+            if cached is not None and (
+                cached.ecosystem, cached.package, cached.version,
+                cached.filename, cached.source_url, cached.size,
+            ) == (Ecosystem.PYPI, package, version, filename, url, size):
+                if blobs.verify(expected):
+                    artifacts.append(cached)
+                    continue
             data = client.get(url, max_bytes=max_bytes, allowed_hosts=_FILE_HOST)
             if len(data) != size or hashlib.sha256(data).hexdigest() != expected:
                 raise AcquisitionError(f"PyPI file size or SHA-256 mismatch: {filename}")

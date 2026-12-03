@@ -25,7 +25,7 @@ from .manifest import write_manifest
 from .models import Artifact, ArtifactKind, Ecosystem, Investigation, InvestigationState
 from .npm_scenarios import run_npm_scenarios
 from .pypi_scenarios import run_pypi_scenarios
-from .replay import freeze_replay
+from .replay import freeze_replay, verify_replay
 from .signals import record_static_signals, scan_static_signals
 from .storage import BlobStore, EvidenceStore
 from .worker import DockerWorker, WorkerLimits, resolve_image_id
@@ -188,49 +188,84 @@ def _copy_evidence(source: Path, target: Path) -> None:
     shutil.copytree(source / "blobs", target / "blobs")
 
 
-def run_benchmark(output_dir: Path, *, npm_image: str = "weevil-worker:local",
-                  pypi_image: str = "weevil-python-worker:local") -> dict[str, Any]:
-    """Execute four locked local cases, then score three modes on cloned evidence."""
-    if output_dir.exists():
-        raise ValueError("benchmark output directory already exists")
-    output_dir.mkdir(parents=True)
-    config = RunConfig(max_seconds=300, max_tokens=25_000, max_artifact_bytes=1_000_000)
-    images = {Ecosystem.NPM: resolve_image_id(npm_image),
-              Ecosystem.PYPI: resolve_image_id(pypi_image)}
-    rows: list[dict[str, Any]] = []
-    for case in CASES:
-        worker = DockerWorker(images[case.ecosystem], WorkerLimits(timeout_seconds=40))
-        base, sha = _prepare_case(case, output_dir, config, worker)
-        predictions = {}
-        for mode in ("static", "single", "multi"):
-            mode_dir = output_dir / case.id / mode
-            _copy_evidence(base, mode_dir)
-            with EvidenceStore(mode_dir / "evidence.sqlite3") as store:
-                now = time.time()
-                runtime = AgentRuntime(case.id, store,
-                                       EvidenceTools(mode_dir, case.id, store),
-                                       ScriptedEvidenceModel(), RunBudget(config, now))
-                prediction = asyncio.run(evaluate_mode(mode, runtime))
-                predictions[mode] = asdict(prediction)
-        rows.append({"case_id": case.id, "label": case.label,
-                     "ecosystem": case.ecosystem.value, "artifact_sha256": sha,
-                     "worker_image_id": images[case.ecosystem],
-                     "replay_bundle_sha256": hashlib.sha256(
-                         (base / "replay_bundle.json").read_bytes()
-                     ).hexdigest(), "predictions": predictions})
+def _benchmark_report(rows: list[dict[str, Any]], config: RunConfig) -> dict[str, Any]:
     metrics = {mode: score_predictions([
         {"case_id": row["case_id"], "label": row["label"],
          "positive": row["predictions"][mode]["positive"]} for row in rows
     ]) for mode in ("static", "single", "multi")}
-    report = {"schema_version": 1, "benchmark": "synthetic-v1",
-              "model": "scripted-evidence-v1", "case_count": len(rows),
-              "budget": json.loads(config.to_json()), "cases": rows, "metrics": metrics,
-              "limitations": [
-                  "Four authored cases are a pipeline smoke test, not a real-world "
-                  "malware benchmark.",
-                  "Scripted model tokens are character-based estimates, not "
-                  "provider billing tokens.",
-                  "No inference about multi-agent benefit is supported by this sample.",
-              ]}
-    write_manifest(output_dir / "results.json", report)
+    return {"schema_version": 1, "benchmark": "synthetic-v1",
+            "model": "scripted-evidence-v1", "case_count": len(rows),
+            "planned_case_count": len(CASES),
+            "complete": len(rows) == len(CASES) and all("error" not in row for row in rows),
+            "budget": json.loads(config.to_json()), "cases": rows, "metrics": metrics,
+            "limitations": [
+                "Four authored cases are a pipeline smoke test, not a real-world "
+                "malware benchmark.",
+                "Scripted model tokens are character-based estimates, not "
+                "provider billing tokens.",
+                "No inference about multi-agent benefit is supported by this sample.",
+            ]}
+
+
+def run_benchmark(output_dir: Path, *, npm_image: str = "weevil-worker:local",
+                  pypi_image: str = "weevil-python-worker:local",
+                  resume: bool = False) -> dict[str, Any]:
+    """Execute four locked local cases, then score three modes on cloned evidence."""
+    if output_dir.exists() and not resume:
+        raise ValueError("benchmark output directory already exists; use --resume")
+    if resume and not output_dir.is_dir():
+        raise ValueError("benchmark output directory does not exist")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    config = RunConfig(max_seconds=300, max_tokens=25_000, max_artifact_bytes=1_000_000)
+    images = {Ecosystem.NPM: resolve_image_id(npm_image),
+              Ecosystem.PYPI: resolve_image_id(pypi_image)}
+    previous_path = output_dir / "results.json"
+    previous = json.loads(previous_path.read_text()) if resume and previous_path.exists() else {}
+    old_rows = {row["case_id"]: row for row in previous.get("cases", [])}
+    rows: list[dict[str, Any]] = []
+    for case in CASES:
+        old = old_rows.get(case.id)
+        case_dir = output_dir / case.id
+        if old is not None and "error" not in old:
+            if (old.get("artifact_sha256") == _HASHES[case.id]
+                    and old.get("worker_image_id") == images[case.ecosystem]):
+                verify_replay(case_dir / "base", case.id)
+                rows.append(old)
+                continue
+        if case_dir.exists():
+            if case_dir.is_symlink() or case_dir.resolve().parent != output_dir.resolve():
+                raise ValueError("unsafe benchmark case directory")
+            shutil.rmtree(case_dir)
+        try:
+            worker = DockerWorker(images[case.ecosystem], WorkerLimits(timeout_seconds=40))
+            base, sha = _prepare_case(case, output_dir, config, worker)
+            predictions = {}
+            for mode in ("static", "single", "multi"):
+                mode_dir = output_dir / case.id / mode
+                _copy_evidence(base, mode_dir)
+                with EvidenceStore(mode_dir / "evidence.sqlite3") as store:
+                    now = time.time()
+                    runtime = AgentRuntime(case.id, store,
+                                           EvidenceTools(mode_dir, case.id, store),
+                                           ScriptedEvidenceModel(), RunBudget(config, now))
+                    prediction = asyncio.run(evaluate_mode(mode, runtime))
+                    predictions[mode] = asdict(prediction)
+            row = {"case_id": case.id, "label": case.label,
+                   "ecosystem": case.ecosystem.value, "artifact_sha256": sha,
+                   "worker_image_id": images[case.ecosystem],
+                   "replay_bundle_sha256": hashlib.sha256(
+                       (base / "replay_bundle.json").read_bytes()
+                   ).hexdigest(), "predictions": predictions}
+        except (OSError, ValueError, RuntimeError) as exc:
+            row = {"case_id": case.id, "label": case.label,
+                   "ecosystem": case.ecosystem.value,
+                   "artifact_sha256": _HASHES[case.id],
+                   "worker_image_id": images[case.ecosystem],
+                   "error": str(exc)[:500],
+                   "predictions": {mode: {"positive": None, "reason": "case failed"}
+                                   for mode in ("static", "single", "multi")}}
+        rows.append(row)
+        write_manifest(previous_path, _benchmark_report(rows, config))
+    report = _benchmark_report(rows, config)
+    write_manifest(previous_path, report)
     return report

@@ -111,6 +111,13 @@ class EvidenceStore:
         ).fetchone()
         return Artifact.from_json(row[0]) if row is not None else None
 
+    def list_artifacts(self, ecosystem: str, package: str, version: str) -> list[Artifact]:
+        rows = self._connection.execute(
+            "SELECT payload FROM artifacts WHERE ecosystem = ? AND package = ? AND version = ?",
+            (ecosystem, package, version),
+        )
+        return [Artifact.from_json(row[0]) for row in rows]
+
     def add_fact(self, record: Fact) -> None:
         with self._connection:
             self._connection.execute(
@@ -256,7 +263,8 @@ class BlobStore:
             destination.parent.mkdir(parents=True, exist_ok=True)
             if destination.exists():
                 if self.verify(sha256) is False:
-                    raise ValueError("existing artifact has an invalid digest")
+                    os.replace(temp_path, destination)
+                    temp_path = None
             else:
                 os.replace(temp_path, destination)
                 temp_path = None

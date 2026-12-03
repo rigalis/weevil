@@ -158,6 +158,7 @@
       "worker_image_id": "sha256:68826f53559448320d7c646d54e48fa9a4e4c8ea03a857fa5991e7630b6afbef"
     }
   ],
+  "complete": true,
   "limitations": [
     "Four authored cases are a pipeline smoke test, not a real-world malware benchmark.",
     "Scripted model tokens are character-based estimates, not provider billing tokens.",
@@ -226,5 +227,6 @@
     }
   },
   "model": "scripted-evidence-v1",
+  "planned_case_count": 4,
   "schema_version": 1
 }

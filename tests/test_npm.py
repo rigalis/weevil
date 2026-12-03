@@ -68,3 +68,19 @@ def test_wrong_metadata_is_rejected(tmp_path: Path) -> None:
         with pytest.raises(AcquisitionError, match="does not match"):
             fetch_npm("@team/tool", "1.2.3", BlobStore(tmp_path / "blobs"),
                       store, max_bytes=100, transport=client)
+
+
+def test_verified_cache_skips_download_and_repairs_corruption(tmp_path: Path) -> None:
+    client, data = _fixture()
+    blobs = BlobStore(tmp_path / "blobs")
+    with EvidenceStore(tmp_path / "evidence.db") as store:
+        first = fetch_npm("@team/tool", "1.2.3", blobs, store,
+                          max_bytes=100, transport=client)
+        assert fetch_npm("@team/tool", "1.2.3", blobs, store,
+                         max_bytes=100, transport=client) == first
+        assert len(client.calls) == 3
+        blobs.path_for(first.sha256).write_bytes(b"corrupt")
+        assert fetch_npm("@team/tool", "1.2.3", blobs, store,
+                         max_bytes=100, transport=client) == first
+        assert blobs.path_for(first.sha256).read_bytes() == data
+        assert len(client.calls) == 5
