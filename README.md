@@ -99,6 +99,11 @@ Use `--api-endpoint` for a compatible HTTPS endpoint, and set the optional
 per-million-token rates to record estimated spend. The included benchmark uses
 a scripted model unless a live model run is explicitly supplied.
 
+The [synthetic benchmark results](bench/RESULTS.md) include a four-case confusion
+matrix, pinned fixture hashes, and an explicit error analysis. Run the same
+fixture suite with `weevil benchmark --output-dir .weevil/benchmark` after
+building both worker images.
+
 The [technical roadmap](docs/PROJECT_PLAN.md) defines the architecture, evaluation,
 and planned implementation sequence.
 

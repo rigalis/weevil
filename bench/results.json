@@ -1,0 +1,230 @@
+{
+  "benchmark": "synthetic-v1",
+  "budget": {
+    "max_artifact_bytes": 1000000,
+    "max_seconds": 300,
+    "max_tokens": 25000
+  },
+  "case_count": 4,
+  "cases": [
+    {
+      "artifact_sha256": "18adeb9b2bcca5533b68d4ed43baa7c796d346e09f575a90a7cfa87bcea414c5",
+      "case_id": "npm-decoy-postinstall",
+      "ecosystem": "npm",
+      "label": "positive",
+      "predictions": {
+        "multi": {
+          "elapsed_ms": 164,
+          "evidence_ids": [
+            "event-8861b50fa59689a1cd2a7e55d346e3b34add73ff55972fa5a95423b54f472d5a"
+          ],
+          "mode": "multi",
+          "positive": true,
+          "reason": "skeptic challenge recorded",
+          "tokens_used": 4130
+        },
+        "single": {
+          "elapsed_ms": 62,
+          "evidence_ids": [
+            "event-8861b50fa59689a1cd2a7e55d346e3b34add73ff55972fa5a95423b54f472d5a"
+          ],
+          "mode": "single",
+          "positive": true,
+          "reason": "cited observed decoy exfiltration",
+          "tokens_used": 1309
+        },
+        "static": {
+          "elapsed_ms": 17,
+          "evidence_ids": [
+            "fact-dc09410390e2e513db6f3effc2495ebcc6378dac40b7ffc11e46810debd0e398"
+          ],
+          "mode": "static",
+          "positive": true,
+          "reason": "static network-call lead",
+          "tokens_used": 0
+        }
+      },
+      "replay_bundle_sha256": "bce7d5442c9b910fd161b431a8357f866ebba8a64e2a26d419560ec593958e41",
+      "worker_image_id": "sha256:0e65ace21463b6624e4e3c1a9a6362071aae48fa098d594020294e57241ba33a"
+    },
+    {
+      "artifact_sha256": "ac7c8eab4a13c06ed715ec3ac2aab729b5b97461c78bd095d1e53945cdd45c1e",
+      "case_id": "pypi-decoy-import",
+      "ecosystem": "pypi",
+      "label": "positive",
+      "predictions": {
+        "multi": {
+          "elapsed_ms": 91,
+          "evidence_ids": [
+            "event-e66f6015775e283c63416ffcb934242a59d9269a96aef13caed8655153eb1041"
+          ],
+          "mode": "multi",
+          "positive": true,
+          "reason": "skeptic challenge recorded",
+          "tokens_used": 3902
+        },
+        "single": {
+          "elapsed_ms": 35,
+          "evidence_ids": [
+            "event-e66f6015775e283c63416ffcb934242a59d9269a96aef13caed8655153eb1041"
+          ],
+          "mode": "single",
+          "positive": true,
+          "reason": "cited observed decoy exfiltration",
+          "tokens_used": 1233
+        },
+        "static": {
+          "elapsed_ms": 6,
+          "evidence_ids": [
+            "fact-829136562d6d74d6afc73b15478634042d27dc71dd2db6c58d54707f4d01af32"
+          ],
+          "mode": "static",
+          "positive": true,
+          "reason": "static network-call lead",
+          "tokens_used": 0
+        }
+      },
+      "replay_bundle_sha256": "2e1cf46901546b337e874b7400081f12ed9812bd15d6cc88943856438cd73573",
+      "worker_image_id": "sha256:68826f53559448320d7c646d54e48fa9a4e4c8ea03a857fa5991e7630b6afbef"
+    },
+    {
+      "artifact_sha256": "140cf76525ef31be5f406600b35577e90b532f1e02711605a858e7116648d218",
+      "case_id": "npm-benign-postinstall",
+      "ecosystem": "npm",
+      "label": "negative",
+      "predictions": {
+        "multi": {
+          "elapsed_ms": 164,
+          "evidence_ids": [],
+          "mode": "multi",
+          "positive": false,
+          "reason": "skeptic challenge recorded",
+          "tokens_used": 3845
+        },
+        "single": {
+          "elapsed_ms": 64,
+          "evidence_ids": [],
+          "mode": "single",
+          "positive": false,
+          "reason": "no cited decoy event",
+          "tokens_used": 1214
+        },
+        "static": {
+          "elapsed_ms": 16,
+          "evidence_ids": [],
+          "mode": "static",
+          "positive": false,
+          "reason": "no static network-call lead",
+          "tokens_used": 0
+        }
+      },
+      "replay_bundle_sha256": "9181319ec5d34b6c31331bce085fa53060777f5e13eedbc5315e633579a452c1",
+      "worker_image_id": "sha256:0e65ace21463b6624e4e3c1a9a6362071aae48fa098d594020294e57241ba33a"
+    },
+    {
+      "artifact_sha256": "e4ce70899e18fa25441ea43b729294d8e43df2dbfb3f5ad6fd1b5cb22f00e94d",
+      "case_id": "pypi-benign-import",
+      "ecosystem": "pypi",
+      "label": "negative",
+      "predictions": {
+        "multi": {
+          "elapsed_ms": 95,
+          "evidence_ids": [],
+          "mode": "multi",
+          "positive": false,
+          "reason": "skeptic challenge recorded",
+          "tokens_used": 3864
+        },
+        "single": {
+          "elapsed_ms": 36,
+          "evidence_ids": [],
+          "mode": "single",
+          "positive": false,
+          "reason": "no cited decoy event",
+          "tokens_used": 1221
+        },
+        "static": {
+          "elapsed_ms": 6,
+          "evidence_ids": [
+            "fact-739efc84b7e074b803248dfd49a07ea33a8a7b29f27073afcf9181bbd0d41dcb"
+          ],
+          "mode": "static",
+          "positive": true,
+          "reason": "static network-call lead",
+          "tokens_used": 0
+        }
+      },
+      "replay_bundle_sha256": "6b837ef1eb3fe163fa3004b44132f9e50d342bc25e99d489bdac8679ab6c6d28",
+      "worker_image_id": "sha256:68826f53559448320d7c646d54e48fa9a4e4c8ea03a857fa5991e7630b6afbef"
+    }
+  ],
+  "limitations": [
+    "Four authored cases are a pipeline smoke test, not a real-world malware benchmark.",
+    "Scripted model tokens are character-based estimates, not provider billing tokens.",
+    "No inference about multi-agent benefit is supported by this sample."
+  ],
+  "metrics": {
+    "multi": {
+      "abstain": 0,
+      "evaluated": 4,
+      "false_positive_rate": 0.0,
+      "false_positive_rate_wilson95": [
+        0,
+        0.6576
+      ],
+      "fn": 0,
+      "fp": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "recall_wilson95": [
+        0.3424,
+        1
+      ],
+      "tn": 2,
+      "total": 4,
+      "tp": 2
+    },
+    "single": {
+      "abstain": 0,
+      "evaluated": 4,
+      "false_positive_rate": 0.0,
+      "false_positive_rate_wilson95": [
+        0,
+        0.6576
+      ],
+      "fn": 0,
+      "fp": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "recall_wilson95": [
+        0.3424,
+        1
+      ],
+      "tn": 2,
+      "total": 4,
+      "tp": 2
+    },
+    "static": {
+      "abstain": 0,
+      "evaluated": 4,
+      "false_positive_rate": 0.5,
+      "false_positive_rate_wilson95": [
+        0.0945,
+        0.9055
+      ],
+      "fn": 0,
+      "fp": 1,
+      "precision": 0.6666666666666666,
+      "recall": 1.0,
+      "recall_wilson95": [
+        0.3424,
+        1
+      ],
+      "tn": 1,
+      "total": 4,
+      "tp": 2
+    }
+  },
+  "model": "scripted-evidence-v1",
+  "schema_version": 1
+}

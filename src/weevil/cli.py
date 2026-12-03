@@ -16,6 +16,7 @@ from .acquire import AcquisitionError
 from .agent_runtime import AgentRuntime
 from .agent_tools import EvidenceTools
 from .archive import ArchiveError, extract_archive
+from .benchmark import run_benchmark
 from .budget import BudgetExceeded, RunBudget
 from .config import RunConfig
 from .diff import compare_trees
@@ -352,6 +353,14 @@ def _run_agents(args: argparse.Namespace) -> int:
     return 0
 
 
+def _benchmark(args: argparse.Namespace) -> int:
+    result = run_benchmark(args.output_dir, npm_image=args.npm_image,
+                           pypi_image=args.pypi_image)
+    print(json.dumps({"output": str(args.output_dir / "results.json"),
+                      "metrics": result["metrics"]}, sort_keys=True))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="weevil")
     parser.add_argument("--workspace", type=Path, default=Path(".weevil"))
@@ -406,6 +415,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     agents.add_argument("--output-usd-per-million", type=float, default=0.0)
     agents.add_argument("--image")
     agents.add_argument("--worker-timeout", type=int, default=90)
+    benchmark = commands.add_parser("benchmark", help="run locked synthetic benchmark")
+    benchmark.add_argument("--output-dir", type=Path,
+                           default=Path(".weevil") / "benchmark")
+    benchmark.add_argument("--npm-image", default="weevil-worker:local")
+    benchmark.add_argument("--pypi-image", default="weevil-python-worker:local")
     args = parser.parse_args(argv)
     try:
         if args.command == "new":
@@ -432,6 +446,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _summary(args)
         if args.command == "run-agents":
             return _run_agents(args)
+        if args.command == "benchmark":
+            return _benchmark(args)
         return _resume(args)
     except (ValueError, OSError, BudgetExceeded, AcquisitionError, ArchiveError,
             WorkerUnavailable) as exc:

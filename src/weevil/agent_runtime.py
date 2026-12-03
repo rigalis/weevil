@@ -71,10 +71,19 @@ class AgentRuntime:
 
     def trace_context(self) -> tuple[dict[str, object], ...]:
         experiments = self.store.list_experiments(self.investigation_id)[:5]
-        return tuple({"kind": "tool_result", "name": "trace",
-                      "result": self.tools.call("trace", {
-                          "experiment_id": item.id, "limit": 10,
-                      })} for item in experiments)
+        views: list[dict[str, object]] = []
+        for experiment in experiments:
+            events = self.store.list_events(experiment.id)
+            priority = {"decoy_exfiltration": 0, "sink_request": 1,
+                        "network_connect": 2}
+            selected = sorted(events, key=lambda item: (
+                priority.get(item.operation, 3), item.observed_at, item.id,
+            ))[:10]
+            views.append({"kind": "tool_result", "name": "trace",
+                          "result": {"experiment": experiment.to_dict(),
+                                     "total": len(events),
+                                     "items": [item.to_dict() for item in selected]}})
+        return tuple(views)
 
     def post(self, role: str, claim: AgentClaim) -> Post:
         if not claim.text.strip() or len(claim.text) > 2000:
