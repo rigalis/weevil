@@ -21,10 +21,11 @@ from .models import Artifact, Ecosystem, Investigation, InvestigationState
 from .npm import fetch_npm
 from .npm_scenarios import run_npm_scenarios
 from .npm_trace import trace_npm_lifecycle
+from .presentation import terminal_summary, write_html_report
 from .pypi_scenarios import run_pypi_scenarios
 from .python_trace import trace_python_distribution
 from .replay import freeze_replay, verify_replay
-from .report import write_report
+from .report import build_report, write_report
 from .signals import record_static_signals, scan_static_signals
 from .storage import BlobStore, EvidenceStore
 from .worker import DockerWorker, WorkerLimits, WorkerUnavailable, resolve_image_id
@@ -303,6 +304,24 @@ def _report_json(args: argparse.Namespace) -> int:
     return 0
 
 
+def _report_html(args: argparse.Namespace) -> int:
+    run_dir, _, record = _load(args)
+    with EvidenceStore(run_dir / "evidence.sqlite3") as store:
+        report_path = write_report(run_dir, record.id, store)
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    path = write_html_report(run_dir / "report.html", report)
+    print(path)
+    return 0
+
+
+def _summary(args: argparse.Namespace) -> int:
+    run_dir, _, record = _load(args)
+    with EvidenceStore(run_dir / "evidence.sqlite3") as store:
+        report = build_report(run_dir, record.id, store)
+    print(terminal_summary(report))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="weevil")
     parser.add_argument("--workspace", type=Path, default=Path(".weevil"))
@@ -343,6 +362,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     replay.add_argument("--timeout", type=int, default=90)
     json_report = commands.add_parser("report-json", help="write evidence-linked JSON report")
     json_report.add_argument("run_id")
+    html_report = commands.add_parser("report-html", help="write analyst HTML report")
+    html_report.add_argument("run_id")
+    summary = commands.add_parser("summary", help="show concise investigation result")
+    summary.add_argument("run_id")
     args = parser.parse_args(argv)
     try:
         if args.command == "new":
@@ -363,6 +386,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _replay(args)
         if args.command == "report-json":
             return _report_json(args)
+        if args.command == "report-html":
+            return _report_html(args)
+        if args.command == "summary":
+            return _summary(args)
         return _resume(args)
     except (ValueError, OSError, BudgetExceeded, AcquisitionError, ArchiveError,
             WorkerUnavailable) as exc:

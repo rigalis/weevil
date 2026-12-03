@@ -13,6 +13,7 @@ from weevil.models import (
     InvestigationState,
     Post,
 )
+from weevil.presentation import render_html, terminal_summary, write_html_report
 from weevil.report import build_report, validate_report, write_report
 from weevil.storage import EvidenceStore
 
@@ -36,6 +37,13 @@ def test_report_links_every_finding_to_evidence(tmp_path: Path) -> None:
         report = build_report(run_dir, "run", store)
         assert report["summary"]["finding_statuses"] == {"suspicious": 1}
         assert report["findings"][0]["supporting_ids"] == ["fact-1"]
+        assert "suspicious=1" in terminal_summary(report)
+        report["facts"][0]["value"] = '<script>alert("x")</script>'
+        html = render_html(report)
+        assert "&lt;script&gt;" in html
+        assert '<a href="#fact-1">fact-1</a>' in html
+        assert "<script>" not in html
+        assert write_html_report(run_dir / "report.html", report).is_file()
         path = write_report(run_dir, "run", store)
         assert json.loads(path.read_text())["schema_version"] == 1
         report["findings"][0]["supporting_ids"] = ["missing"]

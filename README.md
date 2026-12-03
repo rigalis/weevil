@@ -82,6 +82,8 @@ Generate a versioned, evidence-linked machine-readable report with:
 
 ```sh
 weevil --workspace .weevil report-json RUN_ID
+weevil --workspace .weevil report-html RUN_ID
+weevil --workspace .weevil summary RUN_ID
 ```
 
 The [technical roadmap](docs/PROJECT_PLAN.md) defines the architecture, evaluation,
