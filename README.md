@@ -78,6 +78,12 @@ Replay checks the frozen inputs before starting a fresh worker and reports
 whether the new scenario has the same completion status. Trace bytes can vary
 between runs, so status equality is not a claim of identical behavior.
 
+Generate a versioned, evidence-linked machine-readable report with:
+
+```sh
+weevil --workspace .weevil report-json RUN_ID
+```
+
 The [technical roadmap](docs/PROJECT_PLAN.md) defines the architecture, evaluation,
 and planned implementation sequence.
 

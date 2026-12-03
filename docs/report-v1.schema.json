@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/rigalis/weevil/blob/main/docs/report-v1.schema.json",
+  "title": "Weevil investigation report v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "investigation", "acquisition", "replay_bundle_sha256", "findings", "facts", "events", "experiments", "posts", "summary", "limits"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "investigation": {"type": "object", "required": ["id", "ecosystem", "package", "version", "state"]},
+    "acquisition": {"type": "object", "required": ["source", "target_artifacts", "baseline_count", "skipped_versions"]},
+    "replay_bundle_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+    "findings": {"type": "array", "items": {"type": "object", "required": ["id", "investigation_id", "category", "status", "summary", "supporting_ids", "contradicting_ids"]}},
+    "facts": {"type": "array", "items": {"type": "object", "required": ["id", "investigation_id", "artifact_sha256", "kind", "value"]}},
+    "events": {"type": "array", "items": {"type": "object", "required": ["id", "experiment_id", "operation", "target"]}},
+    "experiments": {"type": "array", "items": {"type": "object", "required": ["id", "investigation_id", "scenario", "status"]}},
+    "posts": {"type": "array", "items": {"type": "object", "required": ["id", "investigation_id", "agent", "claim", "evidence_ids"]}},
+    "summary": {"type": "object", "required": ["finding_statuses", "fact_count", "event_count", "experiment_count", "post_count", "tokens_used"]},
+    "limits": {"type": "array", "items": {"type": "string"}}
+  }
+}

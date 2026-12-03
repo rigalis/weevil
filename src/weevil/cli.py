@@ -24,6 +24,7 @@ from .npm_trace import trace_npm_lifecycle
 from .pypi_scenarios import run_pypi_scenarios
 from .python_trace import trace_python_distribution
 from .replay import freeze_replay, verify_replay
+from .report import write_report
 from .signals import record_static_signals, scan_static_signals
 from .storage import BlobStore, EvidenceStore
 from .worker import DockerWorker, WorkerLimits, WorkerUnavailable, resolve_image_id
@@ -294,6 +295,14 @@ def _replay(args: argparse.Namespace) -> int:
     return 0
 
 
+def _report_json(args: argparse.Namespace) -> int:
+    run_dir, _, record = _load(args)
+    with EvidenceStore(run_dir / "evidence.sqlite3") as store:
+        path = write_report(run_dir, record.id, store)
+    print(path)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="weevil")
     parser.add_argument("--workspace", type=Path, default=Path(".weevil"))
@@ -332,6 +341,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     replay.add_argument("run_id")
     replay.add_argument("experiment_id")
     replay.add_argument("--timeout", type=int, default=90)
+    json_report = commands.add_parser("report-json", help="write evidence-linked JSON report")
+    json_report.add_argument("run_id")
     args = parser.parse_args(argv)
     try:
         if args.command == "new":
@@ -350,6 +361,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _freeze_replay(args)
         if args.command == "replay":
             return _replay(args)
+        if args.command == "report-json":
+            return _report_json(args)
         return _resume(args)
     except (ValueError, OSError, BudgetExceeded, AcquisitionError, ArchiveError,
             WorkerUnavailable) as exc:
