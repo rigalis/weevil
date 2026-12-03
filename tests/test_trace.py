@@ -50,3 +50,5 @@ http.get('http://127.0.0.1:8765/probe?token=' + encodeURIComponent(token), respo
     assert any(item.operation == "network_connect" for item in traced.events)
     assert len(traced.sink_requests) == 1
     assert "/probe?token=" in str(traced.sink_requests[0]["path"])
+    assert any(item.operation == "decoy_exfiltration" and item.target == "/probe"
+               for item in traced.events)

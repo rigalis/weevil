@@ -36,6 +36,9 @@ def parse_model_reply(value: dict[str, Any], *, model: str, tokens_in: int,
                       cost_microusd: int) -> ModelReply:
     if not isinstance(value, dict):
         raise ValueError("model reply must be a JSON object")
+    if any(not isinstance(value.get(field, []), list)
+           for field in ("claims", "tool_calls", "experiments")):
+        raise ValueError("model reply arrays are invalid")
     claims = []
     for raw in value.get("claims", [])[:5]:
         if not isinstance(raw, dict) or not isinstance(raw.get("evidence_ids"), list):
@@ -73,11 +76,13 @@ class OpenAIChatModel:
 
     def __post_init__(self) -> None:
         parsed = urlparse(self.endpoint)
+        if any(ord(char) < 32 for char in self.endpoint):
+            raise ValueError("model endpoint contains control characters")
         if parsed.scheme != "https" and not (
             parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost"}
         ):
             raise ValueError("model endpoint must use HTTPS or local loopback HTTP")
-        if not self.model or self.timeout_seconds < 1:
+        if not self.model or len(self.model) > 120 or self.timeout_seconds < 1:
             raise ValueError("model and timeout are required")
 
     async def respond(self, role: str, messages: tuple[dict[str, object], ...],
@@ -85,6 +90,8 @@ class OpenAIChatModel:
         key = os.environ.get(self.api_key_env)
         if not key:
             raise ValueError(f"missing model credential in {self.api_key_env}")
+        if any(ord(char) < 33 or ord(char) > 126 for char in key):
+            raise ValueError("model credential contains invalid characters")
         payload = {"model": self.model, "messages": [
             {"role": "system", "content": _SYSTEM},
             {"role": "user", "content": json.dumps({
@@ -158,6 +165,8 @@ class OpenAIChatModel:
                 chunks = bytearray()
                 while True:
                     line = await reader.readline()
+                    if len(line) > 100 or not line:
+                        raise ValueError("invalid model chunk header")
                     size = int(line.split(b";", 1)[0], 16)
                     if size == 0:
                         break
@@ -178,4 +187,7 @@ class OpenAIChatModel:
             return raw
         finally:
             writer.close()
-            await writer.wait_closed()
+            try:
+                await asyncio.wait_for(writer.wait_closed(), 1)
+            except TimeoutError:
+                pass

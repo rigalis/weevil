@@ -85,7 +85,11 @@ class EvidenceTools:
 
     def _static_report(self) -> dict[str, Any]:
         path = self.run_dir / "static.json"
-        report: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+        with path.open("rb") as stream:
+            data = stream.read(16_000_001)
+        if len(data) > 16_000_000:
+            raise ValueError("static report exceeds agent view limit")
+        report: dict[str, Any] = json.loads(data)
         if report.get("investigation_id") != self.investigation_id:
             raise ValueError("static report belongs to another investigation")
         return report
@@ -98,7 +102,8 @@ class EvidenceTools:
         start = arguments["start"]
         end = arguments["end"]
         parts = PurePosixPath(path).parts
-        if (path.startswith("/") or "\\" in path or not parts
+        if (path.startswith("/") or "\\" in path or "\x00" in path
+                or len(path.encode()) > 512 or not parts
                 or any(part in (".", "..") for part in parts)
                 or not 1 <= start <= end <= start + 49 or end > 100_000):
             raise ValueError("invalid source span")

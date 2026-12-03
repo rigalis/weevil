@@ -14,7 +14,7 @@ from weevil.models import (
     Investigation,
     InvestigationState,
 )
-from weevil.pypi_scenarios import run_pypi_scenarios
+from weevil.pypi_scenarios import _console_entries, run_pypi_scenarios
 from weevil.storage import BlobStore, EvidenceStore
 from weevil.worker import DockerWorker, WorkerLimits, resolve_image_id
 
@@ -67,6 +67,14 @@ def _add(store: EvidenceStore, blobs: BlobStore, path: Path,
                         kind, path.name, size, path.resolve().as_uri(), time.time())
     store.add_artifact(artifact)
     return artifact
+
+
+def test_rejects_oversized_compressed_entry_point_metadata(tmp_path: Path) -> None:
+    wheel = tmp_path / "bomb.whl"
+    with zipfile.ZipFile(wheel, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("bomb-1.0.dist-info/entry_points.txt", "x" * 100_000)
+    with pytest.raises(ValueError, match="view limit"):
+        _console_entries(wheel)
 
 
 @pytest.mark.skipif(os.environ.get("WEEVIL_DOCKER_TEST") != "1",

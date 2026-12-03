@@ -108,6 +108,7 @@ until a retry succeeds.
 
 The [technical roadmap](docs/PROJECT_PLAN.md) defines the architecture, evaluation,
 and planned implementation sequence.
+The [boundary audit](docs/SECURITY.md) records the worker threat model and checks.
 
 ## Development
 

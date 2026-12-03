@@ -55,17 +55,22 @@ def _copy_artifact(artifact: Artifact, blobs: BlobStore, input_dir: Path) -> str
 
 
 def _console_entries(wheel_path: Path) -> tuple[str, ...]:
-    with zipfile.ZipFile(wheel_path) as archive:
-        candidates = [name for name in archive.namelist()
-                      if name.endswith(".dist-info/entry_points.txt")]
-        if len(candidates) != 1:
-            return ()
-        parser = configparser.RawConfigParser()
-        parser.read_string(archive.read(candidates[0]).decode("utf-8"))
-        if not parser.has_section("console_scripts"):
-            return ()
-        return tuple(sorted(name for name, _ in parser.items("console_scripts")
-                            if _SAFE_NAME.fullmatch(name)))
+    try:
+        with zipfile.ZipFile(wheel_path) as archive:
+            candidates = [info for info in archive.infolist()
+                          if info.filename.endswith(".dist-info/entry_points.txt")]
+            if len(candidates) != 1:
+                return ()
+            if candidates[0].file_size > 16_384:
+                raise ValueError("wheel entry point metadata exceeds view limit")
+            parser = configparser.RawConfigParser()
+            parser.read_string(archive.read(candidates[0]).decode("utf-8"))
+            if not parser.has_section("console_scripts"):
+                return ()
+            return tuple(sorted(name for name, _ in parser.items("console_scripts")
+                                if _SAFE_NAME.fullmatch(name)))
+    except (zipfile.BadZipFile, UnicodeDecodeError, configparser.Error) as exc:
+        raise ValueError("invalid wheel entry point metadata") from exc
 
 
 def run_pypi_scenarios(

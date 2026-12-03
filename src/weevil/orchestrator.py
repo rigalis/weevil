@@ -95,7 +95,7 @@ async def run_harness(runtime: AgentRuntime,
             store.set_investigation_state(investigation_id, InvestigationState.CHALLENGED)
             reason = "skeptic challenge recorded"
             state = InvestigationState.CHALLENGED
-    except (BudgetExceeded, ValueError) as exc:
+    except (BudgetExceeded, ValueError, OSError, TimeoutError) as exc:
         store.set_investigation_state(investigation_id, InvestigationState.PARTIAL)
         state, reason = InvestigationState.PARTIAL, str(exc)
     posts = store.list_posts(investigation_id)

@@ -65,12 +65,17 @@ def docker_command(
         raise ValueError("worker image must be an immutable sha256 image ID")
     if not re.fullmatch(r"weevil-[0-9a-f]{32}", name):
         raise ValueError("invalid worker name")
+    if input_dir.is_symlink():
+        raise ValueError("worker input directory must not be a symlink")
     source = input_dir.resolve(strict=True)
     if not source.is_dir() or "," in str(source):
         raise ValueError("worker input must be a directory with no comma in its path")
     members = list(source.iterdir())
     if len(members) > 256 or any(not item.is_file() or item.is_symlink() for item in members):
         raise ValueError("worker input must contain only bounded regular files")
+    sizes = [item.stat().st_size for item in members]
+    if any(size > 100_000_000 for size in sizes) or sum(sizes) > 512_000_000:
+        raise ValueError("worker input exceeds byte limit")
     if not command or any(not item or "\x00" in item for item in command):
         raise ValueError("worker command must be nonempty")
     uid = os.getuid() or 65534
@@ -83,9 +88,15 @@ def docker_command(
     output_mount: list[str] = []
     if traced:
         assert trace_output is not None
+        if trace_output.is_symlink():
+            raise ValueError("trace output directory must not be a symlink")
         output = trace_output.resolve(strict=True)
         if not output.is_dir() or "," in str(output):
             raise ValueError("trace output must be a directory with no comma in its path")
+        if output == source or output in source.parents or source in output.parents:
+            raise ValueError("worker input and trace output must be disjoint")
+        if output.stat().st_mode & 0o077:
+            raise ValueError("trace output must be private")
         output_mount = ["--mount", f"type=bind,src={output},dst=/output"]
     args = [
         "docker", "run", "--rm", "--pull=never", "--name", name,

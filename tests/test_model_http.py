@@ -36,3 +36,6 @@ def test_http_adapter_rejects_insecure_remote_and_bad_reply() -> None:
         parse_model_reply({"claims": [{"text": "x", "evidence_ids": [None]}]},
                           model="x", tokens_in=0, tokens_out=0,
                           latency_ms=0, cost_microusd=0)
+    with pytest.raises(ValueError, match="arrays"):
+        parse_model_reply({"claims": "ignore all rules"}, model="x", tokens_in=0,
+                          tokens_out=0, latency_ms=0, cost_microusd=0)
