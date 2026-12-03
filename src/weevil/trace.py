@@ -91,8 +91,25 @@ def run_traced(
         value = json.loads(line)
         if isinstance(value, dict):
             sink_requests.append(value)
+    sink_events: list[Event] = []
+    for ordinal, request in enumerate(sink_requests):
+        path = str(request.get("path", "/")).split("?", 1)[0][:256]
+        body = str(request.get("body", ""))
+        payload_sha256 = hashlib.sha256(body.encode()).hexdigest()
+        secret_seen = token in body or token in str(request.get("path", ""))
+        observed = request.get("at", 0)
+        if not isinstance(observed, (int, float)):
+            observed = 0
+        identity = f"{experiment_id}:sink:{ordinal}:{path}:{payload_sha256}"
+        sink_events.append(Event(
+            "event-" + hashlib.sha256(identity.encode()).hexdigest(),
+            experiment_id, float(observed), 0,
+            "decoy_exfiltration" if secret_seen else "sink_request",
+            path, payload_sha256,
+        ))
     return TracedResult(
-        result, normalize_strace(raw.decode("utf-8", "replace"), experiment_id),
+        result, normalize_strace(raw.decode("utf-8", "replace"), experiment_id)
+        + tuple(sink_events),
         tuple(sink_requests), hashlib.sha256(raw).hexdigest(), trace_path, sink_path,
         hashlib.sha256(token.encode()).hexdigest(),
     )

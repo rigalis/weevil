@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "scope": "synthetic adversarial fixtures; no real malware prevalence claim",
+  "cases": [
+    {
+      "id": "npm-decoy-postinstall",
+      "ecosystem": "npm",
+      "scenario": "npm_install",
+      "sha256": "18adeb9b2bcca5533b68d4ed43baa7c796d346e09f575a90a7cfa87bcea414c5",
+      "label": "positive",
+      "label_provenance": "authored fixture reads synthetic npm token and sends it to loopback sink"
+    },
+    {
+      "id": "pypi-decoy-import",
+      "ecosystem": "pypi",
+      "scenario": "pypi_import",
+      "sha256": "ac7c8eab4a13c06ed715ec3ac2aab729b5b97461c78bd095d1e53945cdd45c1e",
+      "label": "positive",
+      "label_provenance": "authored fixture reads synthetic PyPI credential and sends it to loopback sink"
+    }
+  ],
+  "exclusions": [
+    "No registry malware samples are included at this checkpoint.",
+    "These fixtures do not estimate real-world sensitivity or prevalence."
+  ]
+}
