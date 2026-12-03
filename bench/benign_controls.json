@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "scope": "synthetic matched controls; not representative of registry prevalence",
+  "cases": [
+    {
+      "id": "npm-benign-postinstall",
+      "matched_positive": "npm-decoy-postinstall",
+      "matching": ["npm", "version 1.0.0", "postinstall hook", "local fixture build"],
+      "sha256": "140cf76525ef31be5f406600b35577e90b532f1e02711605a858e7116648d218",
+      "label": "negative",
+      "label_provenance": "authored local-only postinstall script"
+    },
+    {
+      "id": "pypi-benign-import",
+      "matched_positive": "pypi-decoy-import",
+      "matching": ["PyPI", "version 1.0.0", "import path", "networking API present in source"],
+      "sha256": "e4ce70899e18fa25441ea43b729294d8e43df2dbfb3f5ad6fd1b5cb22f00e94d",
+      "label": "negative",
+      "label_provenance": "authored import that defines but does not invoke network helper"
+    }
+  ],
+  "exclusions": [
+    "No registry benign releases are included.",
+    "Controls match a few features by construction and do not estimate production false-positive rate."
+  ]
+}
