@@ -23,6 +23,7 @@ from .npm_scenarios import run_npm_scenarios
 from .npm_trace import trace_npm_lifecycle
 from .pypi_scenarios import run_pypi_scenarios
 from .python_trace import trace_python_distribution
+from .replay import freeze_replay, verify_replay
 from .signals import record_static_signals, scan_static_signals
 from .storage import BlobStore, EvidenceStore
 from .worker import DockerWorker, WorkerLimits, WorkerUnavailable, resolve_image_id
@@ -238,6 +239,61 @@ def _run_pypi(args: argparse.Namespace) -> int:
     return 0
 
 
+def _freeze_replay(args: argparse.Namespace) -> int:
+    run_dir, _, record = _load(args)
+    with EvidenceStore(run_dir / "evidence.sqlite3") as store:
+        path = freeze_replay(run_dir, record.id, store)
+    print(path)
+    return 0
+
+
+def _replay(args: argparse.Namespace) -> int:
+    run_dir, config, record = _load(args)
+    bundle = verify_replay(run_dir, record.id)
+    selected = next((item for item in bundle["experiments"]
+                     if item["id"] == args.experiment_id), None)
+    if selected is None:
+        raise ValueError("experiment is not in the frozen replay bundle")
+    original = json.loads((run_dir / "experiments" / args.experiment_id / "replay.json")
+                          .read_text(encoding="utf-8"))
+    worker = DockerWorker(selected["image_id"], WorkerLimits(timeout_seconds=args.timeout))
+    with EvidenceStore(run_dir / "evidence.sqlite3") as store:
+        budget = RunBudget(config, time.time(), 0)
+        budget.check()
+        blobs = BlobStore(run_dir / "blobs")
+        if record.ecosystem == Ecosystem.NPM:
+            target = Artifact.from_json(json.dumps(original["target"]))
+            dependencies = tuple(Artifact.from_json(json.dumps(raw))
+                                 for raw in original["dependencies"])
+            npm_results = run_npm_scenarios(
+                run_dir, record.id, target, dependencies, blobs, store, worker,
+                budget=budget, modes=(selected["scenario"].removeprefix("npm_"),),
+            )
+            if len(npm_results) != 1:
+                raise ValueError("replay did not run exactly one scenario")
+            replayed_id = npm_results[0].experiment_id
+            replayed_scenario = npm_results[0].scenario
+            replayed_status = npm_results[0].status.value
+        else:
+            artifacts = (Artifact.from_json(json.dumps(original["artifact"])),)
+            pypi_results = run_pypi_scenarios(
+                run_dir, record.id, artifacts, blobs, store, worker,
+                module=original["module"], console=original.get("console"),
+                budget=budget, modes=(selected["scenario"].removeprefix("pypi_"),),
+            )
+            if len(pypi_results) != 1:
+                raise ValueError("replay did not run exactly one scenario")
+            replayed_id = pypi_results[0].experiment_id
+            replayed_scenario = pypi_results[0].scenario
+            replayed_status = pypi_results[0].status.value
+    print(json.dumps({"original_experiment_id": args.experiment_id,
+                      "replay_experiment_id": replayed_id,
+                      "scenario": replayed_scenario, "status": replayed_status,
+                      "same_status": replayed_status == original["status"]},
+                     sort_keys=True))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="weevil")
     parser.add_argument("--workspace", type=Path, default=Path(".weevil"))
@@ -270,6 +326,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     pypi_run.add_argument("--console")
     pypi_run.add_argument("--image", default="weevil-python-worker:local")
     pypi_run.add_argument("--timeout", type=int, default=90)
+    frozen = commands.add_parser("freeze-replay", help="pin replay inputs and traces")
+    frozen.add_argument("run_id")
+    replay = commands.add_parser("replay", help="rerun one frozen experiment")
+    replay.add_argument("run_id")
+    replay.add_argument("experiment_id")
+    replay.add_argument("--timeout", type=int, default=90)
     args = parser.parse_args(argv)
     try:
         if args.command == "new":
@@ -284,6 +346,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_npm(args)
         if args.command == "run-pypi":
             return _run_pypi(args)
+        if args.command == "freeze-replay":
+            return _freeze_replay(args)
+        if args.command == "replay":
+            return _replay(args)
         return _resume(args)
     except (ValueError, OSError, BudgetExceeded, AcquisitionError, ArchiveError,
             WorkerUnavailable) as exc:

@@ -66,6 +66,18 @@ Missing dependencies or a failed build are recorded as failures; they do not
 imply that the package is safe. Replay manifests and bounded traces are stored
 under the run's `experiments/` directory.
 
+Freeze exact artifact, image, command, and trace hashes after experiments, then
+rerun one recorded scenario when needed:
+
+```sh
+weevil --workspace .weevil freeze-replay RUN_ID
+weevil --workspace .weevil replay RUN_ID EXPERIMENT_ID
+```
+
+Replay checks the frozen inputs before starting a fresh worker and reports
+whether the new scenario has the same completion status. Trace bytes can vary
+between runs, so status equality is not a claim of identical behavior.
+
 The [technical roadmap](docs/PROJECT_PLAN.md) defines the architecture, evaluation,
 and planned implementation sequence.
 
