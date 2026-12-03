@@ -196,6 +196,13 @@ class EvidenceStore:
                 (record.id, record.investigation_id, record.status.value, record.to_json()),
             )
 
+    def list_findings(self, investigation_id: str) -> list[Finding]:
+        rows = self._connection.execute(
+            "SELECT payload FROM findings WHERE investigation_id = ? ORDER BY id",
+            (investigation_id,),
+        )
+        return [Finding.from_json(row[0]) for row in rows]
+
     def add_usage(self, record: Usage) -> None:
         with self._connection:
             self._connection.execute(
