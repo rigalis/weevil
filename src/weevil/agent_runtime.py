@@ -69,6 +69,13 @@ class AgentRuntime:
         ids.update(post.id for post in self.store.list_posts(self.investigation_id))
         return ids
 
+    def trace_context(self) -> tuple[dict[str, object], ...]:
+        experiments = self.store.list_experiments(self.investigation_id)[:5]
+        return tuple({"kind": "tool_result", "name": "trace",
+                      "result": self.tools.call("trace", {
+                          "experiment_id": item.id, "limit": 10,
+                      })} for item in experiments)
+
     def post(self, role: str, claim: AgentClaim) -> Post:
         if not claim.text.strip() or len(claim.text) > 2000:
             raise ValueError("claim must contain 1..2000 characters")
@@ -122,10 +129,11 @@ class AgentRuntime:
 
 async def run_specialists(runtime: AgentRuntime) -> tuple[Post, ...]:
     """Run independent diff and provenance agents concurrently."""
+    traces = runtime.trace_context()
     diff, provenance = await asyncio.gather(
         runtime.run_role("diff", brief="Find suspicious release changes. Cite evidence IDs.",
-                         seed_tools=("facts", "history")),
+                         seed_tools=("facts", "history"), context=traces),
         runtime.run_role("provenance", brief="Examine provenance signals. Cite evidence IDs.",
-                         seed_tools=("facts", "history")),
+                         seed_tools=("facts", "history"), context=traces),
     )
     return diff + provenance

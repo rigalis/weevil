@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import sys
 import tempfile
@@ -12,15 +13,20 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from .acquire import AcquisitionError
+from .agent_runtime import AgentRuntime
+from .agent_tools import EvidenceTools
 from .archive import ArchiveError, extract_archive
 from .budget import BudgetExceeded, RunBudget
 from .config import RunConfig
 from .diff import compare_trees
+from .experiment_agent import WorkerExperimentDispatcher
 from .manifest import acquire_local, acquire_release_set, write_manifest
+from .model_http import OpenAIChatModel
 from .models import Artifact, Ecosystem, Investigation, InvestigationState
 from .npm import fetch_npm
 from .npm_scenarios import run_npm_scenarios
 from .npm_trace import trace_npm_lifecycle
+from .orchestrator import run_harness
 from .presentation import terminal_summary, write_html_report
 from .pypi_scenarios import run_pypi_scenarios
 from .python_trace import trace_python_distribution
@@ -322,6 +328,30 @@ def _summary(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_agents(args: argparse.Namespace) -> int:
+    run_dir, config, record = _load(args)
+    image_id = resolve_image_id(args.image or (
+        "weevil-worker:local" if record.ecosystem == Ecosystem.NPM
+        else "weevil-python-worker:local"
+    ))
+    model = OpenAIChatModel(args.model, api_key_env=args.api_key_env,
+                            endpoint=args.api_endpoint, timeout_seconds=args.api_timeout,
+                            input_usd_per_million=args.input_usd_per_million,
+                            output_usd_per_million=args.output_usd_per_million)
+    with EvidenceStore(run_dir / "evidence.sqlite3") as store:
+        budget = RunBudget(config, time.time(), store.total_tokens(record.id))
+        runtime = AgentRuntime(record.id, store, EvidenceTools(run_dir, record.id, store),
+                               model, budget)
+        dispatcher = WorkerExperimentDispatcher(
+            runtime, DockerWorker(image_id, WorkerLimits(timeout_seconds=args.worker_timeout))
+        )
+        result = asyncio.run(run_harness(runtime, dispatcher))
+    print(json.dumps({"state": result.state.value, "reason": result.reason,
+                      "posts": list(result.post_ids),
+                      "experiments": list(result.experiment_ids)}, sort_keys=True))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="weevil")
     parser.add_argument("--workspace", type=Path, default=Path(".weevil"))
@@ -366,6 +396,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     html_report.add_argument("run_id")
     summary = commands.add_parser("summary", help="show concise investigation result")
     summary.add_argument("run_id")
+    agents = commands.add_parser("run-agents", help="run live evidence-cited model agents")
+    agents.add_argument("run_id")
+    agents.add_argument("--model", required=True)
+    agents.add_argument("--api-key-env", default="OPENAI_API_KEY")
+    agents.add_argument("--api-endpoint", default="https://api.openai.com/v1/chat/completions")
+    agents.add_argument("--api-timeout", type=int, default=60)
+    agents.add_argument("--input-usd-per-million", type=float, default=0.0)
+    agents.add_argument("--output-usd-per-million", type=float, default=0.0)
+    agents.add_argument("--image")
+    agents.add_argument("--worker-timeout", type=int, default=90)
     args = parser.parse_args(argv)
     try:
         if args.command == "new":
@@ -390,6 +430,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _report_html(args)
         if args.command == "summary":
             return _summary(args)
+        if args.command == "run-agents":
+            return _run_agents(args)
         return _resume(args)
     except (ValueError, OSError, BudgetExceeded, AcquisitionError, ArchiveError,
             WorkerUnavailable) as exc:

@@ -24,12 +24,13 @@ async def run_skeptic(runtime: AgentRuntime,
     candidates = runtime.store.list_posts(runtime.investigation_id)
     if not candidates:
         return ()
-    context: tuple[dict[str, object], ...] = (
+    base: tuple[dict[str, object], ...] = (
         {"kind": "instruction", "text":
          "Challenge a specific claim with a cited counterargument."
          " You may request at most one allowlisted follow-up scenario."},
         {"kind": "posts", "items": [item.to_dict() for item in candidates[:20]]},
     )
+    context = base + runtime.trace_context()
     runtime.budget.check()
     reply = await runtime.model.respond("skeptic", context, TOOL_SCHEMAS)
     runtime.record_usage("skeptic", reply)

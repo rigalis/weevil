@@ -86,6 +86,19 @@ weevil --workspace .weevil report-html RUN_ID
 weevil --workspace .weevil summary RUN_ID
 ```
 
+To run the four roles with a live model, set `OPENAI_API_KEY` and run:
+
+```sh
+weevil --workspace .weevil run-agents RUN_ID --model MODEL_ID
+```
+
+The model adapter uses the [Chat Completions API](https://developers.openai.com/api/reference/resources/chat)
+and accepts structured JSON replies. The key stays in an environment variable;
+package metadata and selected evidence are sent to the configured endpoint.
+Use `--api-endpoint` for a compatible HTTPS endpoint, and set the optional
+per-million-token rates to record estimated spend. The included benchmark uses
+a scripted model unless a live model run is explicitly supplied.
+
 The [technical roadmap](docs/PROJECT_PLAN.md) defines the architecture, evaluation,
 and planned implementation sequence.
 
