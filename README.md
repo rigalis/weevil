@@ -106,9 +106,17 @@ building both worker images. Use `--resume` to verify and reuse completed case
 replay bundles after an interruption. Failed cases remain explicit abstentions
 until a retry succeeds.
 
-The [technical roadmap](docs/PROJECT_PLAN.md) defines the architecture, evaluation,
-and planned implementation sequence.
-The [boundary audit](docs/SECURITY.md) records the worker threat model and checks.
+## Documentation
+
+- [Setup tutorial](docs/TUTORIAL.md) takes a clean checkout through an offline demo,
+  a Docker behavioral run, and the locked benchmark.
+- [Architecture guide](docs/ARCHITECTURE.md) maps the pipeline, evidence model, and
+  deterministic verdict rules.
+- [Case studies](docs/CASE_STUDIES.md) walk through two malicious and two benign
+  fixtures with their observed evidence.
+- [Technical roadmap](docs/PROJECT_PLAN.md) defines the evaluation design and the
+  planned implementation sequence.
+- [Boundary audit](docs/SECURITY.md) records the worker threat model and checks.
 
 ## Development
 
