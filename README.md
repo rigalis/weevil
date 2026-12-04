@@ -111,10 +111,12 @@ until a retry succeeds.
   a Docker behavioral run, and the locked benchmark.
 - [Architecture guide](docs/ARCHITECTURE.md) maps the pipeline, evidence model, and
   deterministic verdict rules.
+- [Multi-agent harness](docs/AGENT_HARNESS.md) describes specialist roles, bounded
+  experiments, and challenge handling.
 - [Case studies](docs/CASE_STUDIES.md) walk through two malicious and two benign
   fixtures with their observed evidence.
-- [Technical roadmap](docs/PROJECT_PLAN.md) defines the evaluation design and the
-  planned implementation sequence.
+- [Evaluation guide](docs/EVALUATION.md) describes dataset splits, baselines,
+  measures, and interpretation guardrails for external evaluation.
 - [Release checklist](docs/RELEASE.md) records the frozen inputs and the
   reproducible release, benchmark, and packaging checks.
 - [Changelog](CHANGELOG.md) lists the changes in this release.

@@ -1,6 +1,7 @@
 # Execution and evidence boundary audit
 
-This document describes the boundary implemented through roadmap checkpoint 30.
+This document describes the execution and evidence boundary implemented in version
+0.1.0.
 It is an engineering threat model, not a claim that arbitrary hostile packages
 are safe to execute on a personal workstation.
 

@@ -20,7 +20,7 @@
     }
   ],
   "exclusions": [
-    "No registry malware samples are included at this checkpoint.",
+    "No registry malware samples are included in this benchmark.",
     "These fixtures do not estimate real-world sensitivity or prevalence."
   ]
 }
