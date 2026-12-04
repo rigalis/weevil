@@ -1,10 +1,9 @@
 # Weevil
 
 Weevil is an evidence-backed, multi-agent forensics harness for npm and PyPI releases.
-It will compare exact release artifacts, run selected behaviors in isolated workers, and
-produce replayable investigation reports. The repository currently has acquisition,
-archive extraction, release comparison, and source tracing primitives; a complete
-investigation command and verdict report are not implemented yet.
+It pins exact release artifacts, compares them with historical baselines, runs selected
+behaviors in isolated workers, and produces replayable investigation reports. Findings
+are tied to evidence IDs, and deterministic rules separate observations from inference.
 
 ## Run management
 
@@ -116,6 +115,9 @@ until a retry succeeds.
   fixtures with their observed evidence.
 - [Technical roadmap](docs/PROJECT_PLAN.md) defines the evaluation design and the
   planned implementation sequence.
+- [Release checklist](docs/RELEASE.md) records the frozen inputs and the
+  reproducible release, benchmark, and packaging checks.
+- [Changelog](CHANGELOG.md) lists the changes in this release.
 - [Boundary audit](docs/SECURITY.md) records the worker threat model and checks.
 
 ## Development

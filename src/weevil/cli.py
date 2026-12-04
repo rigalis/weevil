@@ -12,6 +12,7 @@ import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
+from . import __version__
 from .acquire import AcquisitionError
 from .agent_runtime import AgentRuntime
 from .agent_tools import EvidenceTools
@@ -363,6 +364,7 @@ def _benchmark(args: argparse.Namespace) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="weevil")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--workspace", type=Path, default=Path(".weevil"))
     commands = parser.add_subparsers(dest="command", required=True)
     new = commands.add_parser("new", help="create an investigation")

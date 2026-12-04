@@ -3,9 +3,17 @@ from pathlib import Path
 
 import pytest
 
+from weevil import __version__
 from weevil.budget import BudgetExceeded, RunBudget
 from weevil.cli import main
 from weevil.config import RunConfig
+
+
+def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--version"])
+    assert exit_info.value.code == 0
+    assert capsys.readouterr().out.strip() == f"weevil {__version__}"
 
 
 def test_create_status_resume_and_log(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

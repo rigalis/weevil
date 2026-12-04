@@ -1,0 +1,35 @@
+name: release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: install
+        run: python -m pip install -e '.[dev]'
+      - name: build worker images
+        run: |
+          docker build -t weevil-worker:local worker
+          docker build -f worker/Dockerfile.python -t weevil-python-worker:local worker
+      - name: docker tests
+        run: WEEVIL_DOCKER_TEST=1 python -m pytest -q
+      - name: locked benchmark
+        run: python -m weevil benchmark --output-dir .weevil/benchmark
+      - name: upload benchmark
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: .weevil/benchmark/results.json
+          if-no-files-found: error
