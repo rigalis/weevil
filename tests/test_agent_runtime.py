@@ -78,6 +78,19 @@ def test_specialists_run_concurrently_and_cite_evidence(tmp_path: Path) -> None:
         store.close()
 
 
+def test_post_claims_drops_invalid_citations(tmp_path: Path) -> None:
+    runtime, store = _runtime(tmp_path, object())
+    try:
+        posts = runtime.post_claims("diff", [
+            AgentClaim("bad evidence", ("missing",)),
+            AgentClaim("good", ("fact-1",)),
+            AgentClaim("bad parent", ("fact-1",), "post-missing"),
+        ])
+        assert [item.claim for item in posts] == ["good"]
+    finally:
+        store.close()
+
+
 def test_experiment_agent_deduplicates_and_feeds_back_observations(tmp_path: Path) -> None:
     class FakeModel:
         async def respond(self, role: str, messages: object, schemas: object) -> ModelReply:

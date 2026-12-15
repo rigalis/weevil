@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -101,6 +102,21 @@ class AgentRuntime:
         self.store.add_post(post)
         return post
 
+    def post_claims(self, role: str, claims: Iterable[AgentClaim]) -> tuple[Post, ...]:
+        """Post the valid claims, dropping ones that fail validation.
+
+        Real models occasionally hallucinate an evidence or parent ID.  One
+        bad claim should not discard the rest of an otherwise usable reply,
+        while post() itself stays strict for direct callers.
+        """
+        posts: list[Post] = []
+        for claim in claims:
+            try:
+                posts.append(self.post(role, claim))
+            except ValueError:
+                continue
+        return tuple(posts)
+
     def record_usage(self, role: str, reply: ModelReply) -> None:
         self.budget.consume_tokens(reply.tokens_in + reply.tokens_out)
         self.store.add_usage(Usage(
@@ -122,8 +138,7 @@ class AgentRuntime:
             self.budget.check()
             reply = await self.model.respond(role, tuple(messages), TOOL_SCHEMAS)
             self.record_usage(role, reply)
-            for claim in reply.claims[:5]:
-                posts.append(self.post(role, claim))
+            posts.extend(self.post_claims(role, reply.claims[:5]))
             if not reply.tool_calls:
                 break
             for call in reply.tool_calls[:3]:

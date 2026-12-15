@@ -26,10 +26,10 @@ weevil_demo summary "$RUN_ID"
 ```
 
 <p align="center">
-  <img src="assets/demo-terminal.png" alt="weevil demo running in a terminal" width="920">
+  <img src="assets/real-run-terminal.png" alt="weevil real run in a terminal" width="920">
 </p>
 
-that is mostly it. you get 2 facts from the source (`fs.readFileSync` on line 3 and `http.request` on line 4 in index.js) and zero findings. those facts are leads to look at, not a verdict.
+that screenshot is the real six run from the table below, not the offline demo commands above. same flow tho: acquire with baselines, scan, run it in docker, then let a local model look at the evidence. 6 static facts, both docker scenarios completed, 3,057 trace events, and the model stage added 3 cited posts using 30,978 tokens.
 
 want to actually run the package? build the two workers first:
 
@@ -53,7 +53,7 @@ weevil --workspace .weevil replay RUN_ID EXPERIMENT_ID
 | pypi runs | done, tested | build, import and console entry points, no internet and no deps fetched inside |
 | replay | done, tested | hashes are frozen first, then it checks the inputs again before rerunning |
 | reports | done, tested | json, html and a short summary, all of it linked to evidence ids |
-| agent modes | done, tested | the live llm mode is written too, key stays in your env var |
+| agent modes | done, tested live | ran end to end against a local ollama model on a real pypi run, see real runs below |
 
 ## the locked box bit
 
@@ -61,9 +61,25 @@ the package only ever runs on a docker host you control. inside, it gets no spec
 
 this is an isolation boundary, not a magic safe box. only run the included test packages, or use a disposable vm for anything real.
 
-## benchmark stuff
+## real runs, not test data
 
-4 test packages, 2 bad and 2 fine, all pinned by hash and run in docker. full results are in [bench/RESULTS.md](bench/RESULTS.md).
+these are runs against actual registry packages, on this laptop, with the docker workers and a local model. no cloud key needed.
+
+| package | what ran | result |
+|---|---|---|
+| npm `is-number` 7.0.0 | registry download with baselines, source scan, docker install and import | both runs completed, 5,092 trace events, 0 static facts |
+| pypi `six` 1.17.0 | registry download with baselines, source scan, docker build and import | both runs completed, 6 static facts, 3,057 trace events |
+| live agents on that six run | local qwen2.5-coder 7b through ollama, no cloud key | 3 cited posts, 3 suspicious findings, 0 observed, 30,978 tokens, agent stage took about 5m 40s |
+
+The claims produced by the local model were limited in depth, largely noting the presence of `exec` and `__import__` in six. This is acceptable in context because the verdict rules recorded them as suspicious and unconfirmed. A finding is classified as observed only when it is supported by actual worker events. A larger model would likely produce stronger claims, but the underlying pipeline is the important part, and it now operates end to end on real packages.
+
+Model used for the live run: `qwen2.5-coder:7b-instruct-q4_K_M-16k`, served locally through Ollama. Qwen2 architecture, 7.6B parameters, Q4_K_M quantized GGUF, 4.7 GB on disk, with context set to 16k for this run. No cloud credentials were required, and all inference stayed on this machine.
+
+Test environment: this laptop, AMD Ryzen 7 7840HS (8 cores, 16 threads), NVIDIA RTX 4050 Laptop GPU (6 GB VRAM), 14 GiB RAM, Arch Linux. Python 3.14, Docker 29, Ollama 0.40. The reported agent time of about 5 minutes 40 seconds reflects this machine and will vary elsewhere.
+
+## benchmark
+
+locked run over 4 cases in docker, artifacts pinned by hash. two malicious ones (npm decoy postinstall and pypi decoy import, both read a decoy credential and post it to the loopback sink) and two benign controls with the same shapes but no sending. labels are checked against the actual sink events before anything gets scored. full results are in [bench/RESULTS.md](bench/RESULTS.md).
 
 | way of checking | tp | fp | tn | fn | precision | recall | est tokens per case |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -71,7 +87,7 @@ this is an isolation boundary, not a magic safe box. only run the included test 
 | one agent | 2 | 0 | 2 | 0 | 1.000 | 1.000 | 1,244 |
 | multi agent | 2 | 0 | 2 | 0 | 1.000 | 1.000 | 3,935 |
 
-running the package removed the one false positive from static scanning. but multi agent did not beat the single agent here and it used about 3x the tokens. also this is only 4 cases so please do not quote it as real world accuracy.
+how to read it: static scanning only flags a network-call lead and uses no model tokens. one agent and multi agent then work from the same collected evidence under the same ceilings (25,000 tokens and 300 seconds per case), and the token numbers above are the mean across the 4 cases from the recorded runs. both agent modes scored clean, and multi used about 3x the tokens for no gain. sample is tiny (2 positive, 2 negative) so treat this as a smoke test, not real world accuracy.
 
 ## repo map
 

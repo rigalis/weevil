@@ -23,12 +23,80 @@ _SYSTEM = (
 )
 
 
+def _json_object(text: str) -> dict[str, Any]:
+    """Parse a model reply, tolerating code fences and surrounding prose.
+
+    Local and smaller hosted models routinely wrap JSON in markdown fences or
+    add a sentence around it.  Strict json.loads on the raw content rejects
+    those replies, so unwrap the first balanced-looking {...} span instead.
+    """
+    s = text.strip()
+    if s.startswith("```"):
+        s = s[3:]
+        if s[:4].lower() == "json":
+            s = s[4:]
+        s = s.strip()
+        if s.endswith("```"):
+            s = s[:-3].strip()
+    try:
+        value: object = json.loads(s)
+    except json.JSONDecodeError:
+        start, end = s.find("{"), s.rfind("}")
+        if start == -1 or end <= start:
+            raise ValueError("model response is not a JSON object") from None
+        try:
+            value = json.loads(s[start:end + 1])
+        except json.JSONDecodeError:
+            raise ValueError("model response is not a JSON object") from None
+    if not isinstance(value, dict):
+        raise ValueError("model response is not a JSON object")
+    return value
+
+
 def _string(value: object, field: str, *, optional: bool = False) -> str | None:
     if value is None and optional:
         return None
     if not isinstance(value, str) or not value or len(value) > 2000:
         raise ValueError(f"invalid model {field}")
     return value
+
+
+def _parent(value: object) -> str | None:
+    """Normalize a claim parent reference.
+
+    Smaller/local models commonly emit 0, "" or "null" for "no parent".
+    Treat those sentinel values as None instead of rejecting the whole reply;
+    real-looking ids pass through and are validated against the store later.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise ValueError("invalid model parent")
+    if isinstance(value, int):
+        if value == 0:
+            return None
+        raise ValueError("invalid model parent")
+    if isinstance(value, str):
+        s = value.strip()
+        if not s or s.lower() in {"null", "none", "nil"}:
+            return None
+        if len(s) > 2000:
+            raise ValueError("invalid model parent")
+        return s
+    raise ValueError("invalid model parent")
+
+
+def _optional_string(value: object) -> str | None:
+    """Normalize an optional string field (module/console).
+
+    Junk sentinels and non-string values become None rather than rejecting
+    the whole reply; downstream proposal validation decides what is usable.
+    """
+    if isinstance(value, str):
+        s = value.strip()
+        if s and s.lower() not in {"null", "none", "nil"} and len(s) <= 2000:
+            return s
+    return None
 
 
 def parse_model_reply(value: dict[str, Any], *, model: str, tokens_in: int,
@@ -45,21 +113,26 @@ def parse_model_reply(value: dict[str, Any], *, model: str, tokens_in: int,
             raise ValueError("invalid model claim")
         ids = tuple(str(_string(item, "evidence id")) for item in raw["evidence_ids"])
         claims.append(AgentClaim(_string(raw.get("text"), "claim") or "", ids,
-                                 _string(raw.get("parent_post_id"), "parent", optional=True)))
+                                 _parent(raw.get("parent_post_id"))))
     calls = []
     for raw in value.get("tool_calls", [])[:3]:
         if not isinstance(raw, dict) or not isinstance(raw.get("arguments"), dict):
-            raise ValueError("invalid model tool call")
-        calls.append(ToolRequest(_string(raw.get("name"), "tool") or "",
-                                 raw["arguments"]))
+            continue
+        name = raw.get("name")
+        if not isinstance(name, str) or not name.strip() or len(name) > 2000:
+            continue
+        calls.append(ToolRequest(name, raw["arguments"]))
     experiments = []
     for raw in value.get("experiments", [])[:2]:
         if not isinstance(raw, dict):
-            raise ValueError("invalid model experiment")
+            continue
+        scenario = raw.get("scenario")
+        if not isinstance(scenario, str) or not scenario.strip() or len(scenario) > 2000:
+            continue
         experiments.append(ExperimentProposal(
-            _string(raw.get("scenario"), "scenario") or "",
-            _string(raw.get("module"), "module", optional=True),
-            _string(raw.get("console"), "console", optional=True),
+            scenario,
+            _optional_string(raw.get("module")),
+            _optional_string(raw.get("console")),
         ))
     return ModelReply(tuple(claims), tuple(calls), tuple(experiments), model,
                       tokens_in, tokens_out, latency_ms, cost_microusd)
@@ -108,7 +181,7 @@ class OpenAIChatModel:
         content = data["choices"][0]["message"]["content"]
         if not isinstance(content, str):
             raise ValueError("model response has no text content")
-        body = json.loads(content)
+        body = _json_object(content)
         usage = data.get("usage") or {}
         tokens_in = int(usage.get("prompt_tokens", 0))
         tokens_out = int(usage.get("completion_tokens", 0))

@@ -93,7 +93,7 @@ async def run_experiment_agent(runtime: AgentRuntime,
             {"kind": "tool_result", "name": "facts", "result": runtime.tools.call("facts", {})})
     reply = await runtime.model.respond("experiment_plan", seed, TOOL_SCHEMAS)
     runtime.record_usage("experiment_plan", reply)
-    posts = [runtime.post("experiment", claim) for claim in reply.claims[:3]]
+    posts = list(runtime.post_claims("experiment", reply.claims[:3]))
     existing = {item.scenario for item in runtime.store.list_experiments(runtime.investigation_id)}
     requested: set[str] = set()
     observations: list[dict[str, object]] = []

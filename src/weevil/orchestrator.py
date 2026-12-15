@@ -35,11 +35,9 @@ async def run_skeptic(runtime: AgentRuntime,
     reply = await runtime.model.respond("skeptic", context, TOOL_SCHEMAS)
     runtime.record_usage("skeptic", reply)
     candidate_ids = {item.id for item in candidates}
-    challenges: list[Post] = []
-    for claim in reply.claims[:3]:
-        if claim.parent_post_id not in candidate_ids:
-            continue
-        challenges.append(runtime.post("skeptic", claim))
+    challenges = list(runtime.post_claims("skeptic", [
+        claim for claim in reply.claims[:3] if claim.parent_post_id in candidate_ids
+    ]))
     existing = {item.scenario for item in runtime.store.list_experiments(runtime.investigation_id)}
     if challenges:
         for proposal in reply.experiments[:1]:
