@@ -1,138 +1,118 @@
-# Weevil
+<p align="center">
+  <img src="assets/good_banner.png" alt="weevil logo" width="640">
+</p>
 
-Weevil is an evidence-backed, multi-agent forensics harness for npm and PyPI releases.
-It pins exact release artifacts, compares them with historical baselines, runs selected
-behaviors in isolated workers, and produces replayable investigation reports. Findings
-are tied to evidence IDs, and deterministic rules separate observations from inference.
+Release forensics for npm and PyPI. Weevil examines a suspicious package release to establish what it actually does, and presents the supporting evidence.
 
-## Run management
+It pins the exact artifact selected (verified by hash), scans the source for concerning behavior, executes the install and import steps inside an isolated container with no network access, and produces a report in which every finding is linked to a specific piece of evidence. A static signal is treated as a lead for investigation, not as proof of malicious intent. Where a check cannot be completed, that limitation is recorded explicitly rather than treated as a clean result.
 
-Create and inspect a run without downloading or executing a package:
+<p align="center">
+  <img src="assets/flow.png" alt="Weevil flow: get the package, scan the source, run it locked down, save the evidence, make the report" width="980">
+</p>
+
+## quickstart
+
+you need python 3.12 or newer. the offline demo needs no docker and never touches a registry.
 
 ```sh
-weevil --workspace .weevil new npm example-package 1.0.0 --max-seconds 1800 --max-tokens 100000
-weevil --workspace .weevil status RUN_ID
-weevil --workspace .weevil resume RUN_ID
-weevil --workspace .weevil acquire RUN_ID --baselines 5
-weevil --workspace .weevil analyze RUN_ID
+pip install -e .
+# make the test packages first, steps are in docs/TUTORIAL.md section 3
+weevil_demo() { python -m weevil --workspace .weevil-demo "$@"; }
+RUN_ID=$(weevil_demo new npm weevil-fixture-npm-positive 1.0.0)
+weevil_demo acquire "$RUN_ID" --local-file fixtures/weevil-fixture-npm-positive-1.0.0.tgz
+weevil_demo analyze "$RUN_ID"
+weevil_demo report-html "$RUN_ID"
+weevil_demo summary "$RUN_ID"
 ```
 
-Each run has its own SQLite evidence store, immutable configuration digest, and JSONL event log.
-The budget starts when the run is created and persists across resumes.
-The acquire command records verified target artifacts and up to five earlier releases,
-selected by publication time, in `manifest.json`. Missing historical files are recorded
-as gaps. Use `--local-file path/to/archive.tgz` to import an offline artifact without
-contacting a registry; local imports have no historical baselines.
-`analyze` safely extracts acquired artifacts, records source-linked candidate signals,
-and writes `static.json`. A candidate signal is a lead, not a malicious verdict.
+<p align="center">
+  <img src="assets/demo-terminal.png" alt="weevil demo running in a terminal" width="920">
+</p>
 
-## Isolated npm scenarios
+that is mostly it. you get 2 facts from the source (`fs.readFileSync` on line 3 and `http.request` on line 4 in index.js) and zero findings. those facts are leads to look at, not a verdict.
 
-Build the worker image, then run install and import scenarios for an acquired npm release:
+want to actually run the package? build the two workers first:
 
 ```sh
 docker build -t weevil-worker:local worker
-weevil --workspace .weevil run-npm RUN_ID --timeout 90
-```
-
-Use repeated `--dependency name@exact-version` options to prefetch required dependency
-tarballs. Weevil verifies these archives before mounting them into the worker. npm runs
-with `--offline` and the container has no external network interface. Missing or
-unresolved transitive dependencies make a scenario fail; they are not fetched inside
-the worker. Each scenario gets a fresh container and writes a replay manifest, raw
-syscall trace, bounded stdout/stderr, and local sink observations under the run directory.
-
-The worker runs only on a Docker host you control. Its trusted tracer has the minimum
-capabilities needed to trace a package process running under a different UID; the
-package has no capabilities, no host credentials, and no Docker socket mount. A local
-loopback HTTP sink and synthetic `.npmrc` token make attempted exfiltration observable.
-The image ID is recorded for replay. Syscall tracing can miss behavior that a scenario
-does not trigger, so an empty trace is never proof that a package is safe.
-
-## Isolated PyPI scenarios
-
-Build the Python worker and run the available source build, wheel import, and
-console entry point paths for an acquired release:
-
-```sh
 docker build -f worker/Dockerfile.python -t weevil-python-worker:local worker
+weevil --workspace .weevil run-npm RUN_ID --timeout 90
 weevil --workspace .weevil run-pypi RUN_ID --module package_module --timeout 90
-```
-
-Pass `--console ENTRY` to select a declared wheel console script. The worker has
-no network, installs no dependencies, and uses a fresh container for each path.
-Missing dependencies or a failed build are recorded as failures; they do not
-imply that the package is safe. Replay manifests and bounded traces are stored
-under the run's `experiments/` directory.
-
-Freeze exact artifact, image, command, and trace hashes after experiments, then
-rerun one recorded scenario when needed:
-
-```sh
 weevil --workspace .weevil freeze-replay RUN_ID
 weevil --workspace .weevil replay RUN_ID EXPERIMENT_ID
 ```
 
-Replay checks the frozen inputs before starting a fresh worker and reports
-whether the new scenario has the same completion status. Trace bytes can vary
-between runs, so status equality is not a claim of identical behavior.
+## stuff it can do
 
-Generate a versioned, evidence-linked machine-readable report with:
+| part | status | notes |
+|---|---|---|
+| runs and evidence store | done, tested | one sqlite db per run, config hash saved, budgets stay after a resume |
+| getting packages | done, tested | from a registry or a local file, pinned by hash, old versions saved as baselines too |
+| source scanning | done, tested | javascript with tree-sitter, python with the stdlib ast, every signal has a file and line |
+| npm runs | done, tested | offline container, fresh one per run, fake local server catches data being sent out |
+| pypi runs | done, tested | build, import and console entry points, no internet and no deps fetched inside |
+| replay | done, tested | hashes are frozen first, then it checks the inputs again before rerunning |
+| reports | done, tested | json, html and a short summary, all of it linked to evidence ids |
+| agent modes | done, tested with a fake model | the live llm mode is written too, key stays in your env var |
 
-```sh
-weevil --workspace .weevil report-json RUN_ID
-weevil --workspace .weevil report-html RUN_ID
-weevil --workspace .weevil summary RUN_ID
+## the locked box bit
+
+the package only ever runs on a docker host you control. inside, it gets no special permissions, no credentials, no docker socket and no internet. we trace what it does, and there is a fake local server sitting there in case it tries to send data out. if it tries, that attempt shows up as evidence. more detail is in [docs/SECURITY.md](docs/SECURITY.md).
+
+this is an isolation boundary, not a magic safe box. only run the included test packages, or use a disposable vm for anything real.
+
+## benchmark stuff
+
+4 fake packages, 2 bad and 2 fine, all pinned by hash and run in docker. full results are in [bench/RESULTS.md](bench/RESULTS.md).
+
+| way of checking | tp | fp | tn | fn | precision | recall | est tokens per case |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| just static scanning | 2 | 1 | 1 | 0 | 0.667 | 1.000 | 0 |
+| one scripted agent | 2 | 0 | 2 | 0 | 1.000 | 1.000 | 1,244 |
+| scripted multi agent | 2 | 0 | 2 | 0 | 1.000 | 1.000 | 3,935 |
+
+honest bit: running the package removed the one false positive from static scanning. but multi agent did not beat the single agent here and it used about 3x the tokens. also this is only 4 fake cases so please do not quote it as real world accuracy. the scripted model is fake too, it just picks which evidence to cite.
+
+## repo map
+
+```
+src/weevil/cli.py              every command lives here
+src/weevil/acquire.py          getting packages and old versions, pinned by hash
+src/weevil/signals.py          sketchy stuff found in source, with tracers next to it
+src/weevil/worker.py           the locked down container runs
+src/weevil/storage.py          sqlite evidence store
+src/weevil/verdict.py          the fixed rules for what counts as a finding
+src/weevil/orchestrator.py     agent modes, budgets, agents challenging each other
+src/weevil/replay.py           freeze hashes, check them, rerun
+src/weevil/report.py           json and html reports
+src/weevil/benchmark*.py       the 4 fake test cases and the runner
+worker/                        dockerfiles for the npm and python workers
+docs/                          tutorial, architecture, case studies, evaluation, security
 ```
 
-To run the four roles with a live model, set `OPENAI_API_KEY` and run:
+## docs
+
+- [setup tutorial](docs/TUTORIAL.md) start here, it goes from a fresh clone to a full run
+- [architecture](docs/ARCHITECTURE.md) how the pipeline and evidence model fit together
+- [multi agent harness](docs/AGENT_HARNESS.md) what the agent roles do
+- [case studies](docs/CASE_STUDIES.md) two bad packages and two fine ones, with the actual evidence
+- [evaluation](docs/EVALUATION.md) how to evaluate it properly on real data
+- [security](docs/SECURITY.md) the worker threat model
+- [changelog](CHANGELOG.md)
+
+## dev stuff
 
 ```sh
-weevil --workspace .weevil run-agents RUN_ID --model MODEL_ID
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -e '.[dev]'
+python -m pytest -q
+python -m ruff check src tests
+python -m mypy
 ```
 
-The model adapter uses the [Chat Completions API](https://developers.openai.com/api/reference/resources/chat)
-and accepts structured JSON replies. The key stays in an environment variable;
-package metadata and selected evidence are sent to the configured endpoint.
-Use `--api-endpoint` for a compatible HTTPS endpoint, and set the optional
-per-million-token rates to record estimated spend. The included benchmark uses
-a scripted model unless a live model run is explicitly supplied.
+## Honest limitations
 
-The [synthetic benchmark results](bench/RESULTS.md) include a four-case confusion
-matrix, pinned fixture hashes, and an explicit error analysis. Run the same
-fixture suite with `weevil benchmark --output-dir .weevil/benchmark` after
-building both worker images. Use `--resume` to verify and reuse completed case
-replay bundles after an interruption. Failed cases remain explicit abstentions
-until a retry succeeds.
-
-## Documentation
-
-- [Setup tutorial](docs/TUTORIAL.md) takes a clean checkout through an offline demo,
-  a Docker behavioral run, and the locked benchmark.
-- [Architecture guide](docs/ARCHITECTURE.md) maps the pipeline, evidence model, and
-  deterministic verdict rules.
-- [Multi-agent harness](docs/AGENT_HARNESS.md) describes specialist roles, bounded
-  experiments, and challenge handling.
-- [Case studies](docs/CASE_STUDIES.md) walk through two malicious and two benign
-  fixtures with their observed evidence.
-- [Evaluation guide](docs/EVALUATION.md) describes dataset splits, baselines,
-  measures, and interpretation guardrails for external evaluation.
-- [Release checklist](docs/RELEASE.md) records the frozen inputs and the
-  reproducible release, benchmark, and packaging checks.
-- [Changelog](CHANGELOG.md) lists the changes in this release.
-- [Boundary audit](docs/SECURITY.md) records the worker threat model and checks.
-
-## Development
-
-Use Python 3.12 or newer. To install development tools in a virtual environment:
-
-```sh
-python3.12 -m venv .venv
-.venv/bin/python -m pip install -e '.[dev]'
-.venv/bin/python -m pytest -q
-.venv/bin/python -m ruff check src tests
-.venv/bin/python -m mypy
-```
-
-JavaScript source tracing uses Tree-sitter; Python source tracing uses the standard
-library AST. Development checks do not download or execute an investigated package.
+- The dynamic execution stage requires Docker on a machine under your control. The offline demonstration does not.
+- Tracing can miss behavior that is not exercised. An empty trace therefore does not, by itself, establish that a package is safe.
+- Live model mode transmits the selected evidence to the API endpoint you configure. Your API key remains in an environment variable.
+- The benchmark comprises four synthetic cases. It should be read as a pipeline smoke test, not as a measure of detection accuracy on real world packages.
