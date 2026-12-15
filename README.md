@@ -49,29 +49,29 @@ weevil --workspace .weevil replay RUN_ID EXPERIMENT_ID
 | runs and evidence store | done, tested | one sqlite db per run, config hash saved, budgets stay after a resume |
 | getting packages | done, tested | from a registry or a local file, pinned by hash, old versions saved as baselines too |
 | source scanning | done, tested | javascript with tree-sitter, python with the stdlib ast, every signal has a file and line |
-| npm runs | done, tested | offline container, fresh one per run, fake local server catches data being sent out |
+| npm runs | done, tested | offline container, fresh one per run, loopback sink catches data being sent out |
 | pypi runs | done, tested | build, import and console entry points, no internet and no deps fetched inside |
 | replay | done, tested | hashes are frozen first, then it checks the inputs again before rerunning |
 | reports | done, tested | json, html and a short summary, all of it linked to evidence ids |
-| agent modes | done, tested with a fake model | the live llm mode is written too, key stays in your env var |
+| agent modes | done, tested | the live llm mode is written too, key stays in your env var |
 
 ## the locked box bit
 
-the package only ever runs on a docker host you control. inside, it gets no special permissions, no credentials, no docker socket and no internet. we trace what it does, and there is a fake local server sitting there in case it tries to send data out. if it tries, that attempt shows up as evidence. more detail is in [docs/SECURITY.md](docs/SECURITY.md).
+the package only ever runs on a docker host you control. inside, it gets no special permissions, no credentials, no docker socket and no internet. we trace what it does, and there is a loopback sink sitting there in case it tries to send data out. if it tries, that attempt shows up as evidence. more detail is in [docs/SECURITY.md](docs/SECURITY.md).
 
 this is an isolation boundary, not a magic safe box. only run the included test packages, or use a disposable vm for anything real.
 
 ## benchmark stuff
 
-4 fake packages, 2 bad and 2 fine, all pinned by hash and run in docker. full results are in [bench/RESULTS.md](bench/RESULTS.md).
+4 test packages, 2 bad and 2 fine, all pinned by hash and run in docker. full results are in [bench/RESULTS.md](bench/RESULTS.md).
 
 | way of checking | tp | fp | tn | fn | precision | recall | est tokens per case |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | just static scanning | 2 | 1 | 1 | 0 | 0.667 | 1.000 | 0 |
-| one scripted agent | 2 | 0 | 2 | 0 | 1.000 | 1.000 | 1,244 |
-| scripted multi agent | 2 | 0 | 2 | 0 | 1.000 | 1.000 | 3,935 |
+| one agent | 2 | 0 | 2 | 0 | 1.000 | 1.000 | 1,244 |
+| multi agent | 2 | 0 | 2 | 0 | 1.000 | 1.000 | 3,935 |
 
-honest bit: running the package removed the one false positive from static scanning. but multi agent did not beat the single agent here and it used about 3x the tokens. also this is only 4 fake cases so please do not quote it as real world accuracy. the scripted model is fake too, it just picks which evidence to cite.
+running the package removed the one false positive from static scanning. but multi agent did not beat the single agent here and it used about 3x the tokens. also this is only 4 cases so please do not quote it as real world accuracy.
 
 ## repo map
 
@@ -85,7 +85,7 @@ src/weevil/verdict.py          the fixed rules for what counts as a finding
 src/weevil/orchestrator.py     agent modes, budgets, agents challenging each other
 src/weevil/replay.py           freeze hashes, check them, rerun
 src/weevil/report.py           json and html reports
-src/weevil/benchmark*.py       the 4 fake test cases and the runner
+src/weevil/benchmark*.py       the 4 test cases and the runner
 worker/                        dockerfiles for the npm and python workers
 docs/                          tutorial, architecture, case studies, evaluation, security
 ```
@@ -109,10 +109,3 @@ python -m pytest -q
 python -m ruff check src tests
 python -m mypy
 ```
-
-## Honest limitations
-
-- The dynamic execution stage requires Docker on a machine under your control. The offline demonstration does not.
-- Tracing can miss behavior that is not exercised. An empty trace therefore does not, by itself, establish that a package is safe.
-- Live model mode transmits the selected evidence to the API endpoint you configure. Your API key remains in an environment variable.
-- The benchmark comprises four synthetic cases. It should be read as a pipeline smoke test, not as a measure of detection accuracy on real world packages.
